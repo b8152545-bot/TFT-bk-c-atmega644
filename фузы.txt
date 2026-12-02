@@ -1,0 +1,8 @@
+Фьюзы для ATmega644 @ 20 МГц
+Прошей фьюзом (а не только кодом) — JTAG надёжнее отключить именно фьюзом, чтобы PC2/PC3 сразу работали как GPIO. Проверь в калькуляторе (engbedded.com/fusecalc) под ATmega644, но ориентир:
+
+
+
+LOW  = 0xBF   ; CKSEL=1111 (внешний кварц 16+ МГц), SUT=11, CKDIV8=1 (÷1), CKOUT=0
+HIGH = 0xD3   ; JTAGEN=0 (JTAG off), EESAVE=0 (EEPROM не стирается), SPIEN=0, WDTON=1
+EXT  = 0xFF   ; BOD по умолчанию (2.7V)
