@@ -113,11 +113,15 @@ uint32_t build_distance(uint8_t i) {
 	*(pValue + 2) = EcuData[i];
 
 	float DistTmp;
+	// ВАЖНО: SECU отдаёт дистанцию в КИЛОМЕТРАХ (значение/125) — так же, как в оригинале
+	// SECU-3_BK_12864_v2 (Global_Variables.h: DIST в км; порог завершения "DIST > 0.1" = 100 м).
+	// Наш проект хранит расстояние в МЕТРАХ (EEPROM, экраны), поэтому переводим ×1000.
 	if (DataSize > 91) {
-		DistTmp = (float) Value / 125.0;   // Новый формат: метры × 125.
+		DistTmp = (float) Value / 125.0;   // км
 	} else {
-		DistTmp = (float) (M_PERIOD_DISTANCE * Value) * 0.001;
+		DistTmp = (float) (M_PERIOD_DISTANCE * Value) * 0.001;  // км
 	}
+	DistTmp *= 1000.0f;   // км → метры
 
 	// Детекция сброса счётчика SECU: сырое значение уменьшилось.
 	uint32_t raw = (uint32_t)DistTmp;

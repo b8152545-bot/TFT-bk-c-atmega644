@@ -144,19 +144,20 @@ void draw_statistics(void) {
 	uint8_t row = 0;
 	char buf[12];
 
-	// Строка 1 — время в пути
+	// Строка 1 — время в пути (в часах, один знак после запятой)
 	{
-		uint16_t min10 = (uint16_t)((BK.RideTimer / 6));
-		uint8_t n = fmt_1dec(buf, (int16_t)min10, 5);
+		uint16_t hours10 = (uint16_t)(((uint32_t)BK.RideTimer * 10UL) / 3600UL);
+		uint8_t n = fmt_1dec(buf, (int16_t)hours10, 5);
 		str_left(12, row * H + 2, "TIME", 4);
 		str_right(126, row * H + 2, buf, n);
 	}
 	row++;
 	
-	// Строка 2 — путь (км)
+	// Строка 2 — путь (в километрах, целые)
 	{
-		uint32_t dist_km_x10 = (BK.DistRide * 10 + 500) / 1000;
-		uint8_t n = fmt_1dec(buf, (int16_t)(dist_km_x10 > 32000 ? 32000 : dist_km_x10), 5);
+		uint32_t dist_km = (BK.DistRide + 500) / 1000;
+		if (dist_km > 32000) { dist_km = 32000; }
+		uint8_t n = fmt_s(buf, (int16_t)dist_km, 5);
 		oled_draw_xbmp(1, row * H + 2, Road_bits, Road_width, Road_height); // Иконка дороги
 		str_right(126, row * H + 2, buf, n);
 	}
