@@ -84,7 +84,13 @@ void read_eeprom() {
 		BK.TM1637DataType = 0;
 	}
 
-	BK.OilChangeHours = eeprom_read_word((uint16_t*)219);
+	BK.OilChangeHours = eeprom_read_dword((uint32_t*)219);   // моточасы масла (219-222), в секундах
+
+	// Защита от мусора/старых данных (было uint16 → стало uint32).
+	// Больше ~100000 часов — очевидно битое значение, обнуляем.
+	if (BK.OilChangeHours > ((uint32_t)100000 * 3600UL)) {
+		BK.OilChangeHours = 0;
+	}
 }
 
 // Запись EEPROM
@@ -147,5 +153,5 @@ void update_eeprom(uint8_t OverWrite) {
 	eeprom_write_byte((uint8_t*) 24, BK.FuelConsumptionRatio);
 	eeprom_update_byte((uint8_t*)217, BK.SPEED_CHIME_LIMIT);
 	eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
-	eeprom_update_word((uint16_t*)219, BK.OilChangeHours);
+	eeprom_update_dword((uint32_t*)219, BK.OilChangeHours); // моточасы масла 219-222
 }

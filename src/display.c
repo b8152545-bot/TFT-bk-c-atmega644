@@ -38,8 +38,9 @@ void draw_init() {
     // 2. Рисуем логотип (экран чёрный, подсветка выключена)
     oled_clear_buffer();
     oled_draw_xbmp(19, 0, Wait_bits, Wait_width, Wait_height);
-    oled_send_buffer();   // отсылаем в дисплей логотип
 	buzzer_set_freq(0);   // выключаем бузер
+    oled_send_buffer();   // отсылаем в дисплей логотип
+	
     // Стало (BrightLCD[2] уже вычислена в power_on):
     uint8_t target_bright = BK.BrightLCD[2];
     if (target_bright < 10) target_bright = 200;   // только аварийный дефолт
@@ -745,12 +746,12 @@ void draw_menu_settings(void) {
 
 	// 2 - Engine Hours
 	str_left(8, 40, "ENGINE HRS ", 11);
-	n = fmt_s(buf, BK.EngineHours, 5); // или с десятками
+	n = fmt_s(buf, (int16_t)(BK.EngineHours / 3600UL), 5); // в часах (хранится в секундах)
 	str_right(124, 40, buf, n);
 
 	// 3 - Oil Change
 	str_left(8, 52, "OIL CHANGE ", 11);
-	n = fmt_s(buf, BK.OilChangeHours, 5);
+	n = fmt_s(buf, (int16_t)(BK.OilChangeHours / 3600UL), 5); // в часах (хранится в секундах)
 	str_right(124, 52, buf, n);
 
 	    // Цветной курсор (зелёный, RGB565: 0x07E0)

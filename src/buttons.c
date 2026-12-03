@@ -212,7 +212,7 @@ void button_action(void) {
 			// Сброс (Долгое UP)
 			if (ButtonState[0] == 202) { // Long UP
 				if (BK.SettingsCursor == 2) { BK.EngineHours = 0; eeprom_update_dword((uint32_t*)16, 0); }
-				if (BK.SettingsCursor == 3) { BK.OilChangeHours = 0; eeprom_update_word((uint16_t*)219, 0); }
+				if (BK.SettingsCursor == 3) { BK.OilChangeHours = 0; eeprom_update_dword((uint32_t*)219, 0); }
 				ButtonState[0] = 100;
 			}
 

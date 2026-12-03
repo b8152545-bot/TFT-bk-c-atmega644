@@ -31,7 +31,7 @@
 		uint8_t TM1637DataType;
 		uint8_t SPEED_CHIME_LIMIT;   // порог срабатывания колокольчика (км/ч)
 		uint16_t BrightManualTimer;   // 0 = авто, >0 = ручное управление (мс)
-		uint16_t OilChangeHours;
+		uint32_t OilChangeHours;   // моточасы до замены масла (в секундах)
 		uint8_t  SettingsCursor; // 0=Speed, 1=Bright, 2=Engine, 3=Oil
 		uint8_t HandbrakeAlarm;
 	} BK_t;
