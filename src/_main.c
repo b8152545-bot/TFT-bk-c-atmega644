@@ -30,6 +30,14 @@
 #include "dadm.h"
 #include "sensors.h"
 
+// --- Активна ли критическая авария (давление масла и/или ручник на скорости) ---
+// OilPressureAlarm существует только при заданном INT_OIL_PIN.
+#ifdef INT_OIL_PIN
+	#define CRITICAL_ALARM_ACTIVE()  (OilPressureAlarm || BK.HandbrakeAlarm)
+#else
+	#define CRITICAL_ALARM_ACTIVE()  (BK.HandbrakeAlarm)
+#endif
+
 
 
 
@@ -273,7 +281,7 @@ static void loop() {
 			// === ФИКС: пищим при нажатии любой кнопки ===
             if (ButtonState[0] == 201 || ButtonState[1] == 201 || 
                 ButtonState[2] == 201 || ButtonState[3] == 201) {
-                beep_short();
+                if (!CRITICAL_ALARM_ACTIVE()) beep_short();
             }
 
             button_action();
@@ -387,12 +395,11 @@ static void timers_loop() {
 				BK.HandbrakeAlarm = 1; // 3 секунды прошло — АВАРИЯ!
 			}
 		} else {
-			// Если условие пропало (кочка, сбой скорости), плавно снижаем таймер, 
-			// чтобы не терять прогресс из-за одного сбоя.
-			if (HandbrakeTimer > 0) {
-				if (HandbrakeTimer > 100) HandbrakeTimer -= 100;
-				else HandbrakeTimer = 0;
-			}
+			// Если условие пропало (кочка, сбой скорости) — снижаем таймер
+			// ПРОПОРЦИОНАЛЬНО времени, а не −100 за каждый вызов.
+			// (−100 за ~1 мс обнуляло 3-секундный счётчик при малейшем сбое.)
+			if (HandbrakeTimer > TimerAdd) HandbrakeTimer -= TimerAdd;
+			else HandbrakeTimer = 0;
 			// Сбрасываем алярм, только если таймер реально упал
 			if (HandbrakeTimer == 0) {
 				BK.HandbrakeAlarm = 0;
@@ -421,13 +428,27 @@ static void timers_loop() {
 	}
 
 		// === КРИТИЧЕСКАЯ ОШИБКА: ДДМ (потеря давления масла) ===
-	#ifdef INT_OIL_PIN
-		if (OilPressureAlarm || BK.HandbrakeAlarm) {   // Добавили HandbrakeAlarm
+	#if defined(INT_OIL_PIN) || defined(INT_HAND_BRAKE)
+		if (CRITICAL_ALARM_ACTIVE()) {
 			OCR2B = 155; // Врубаем подсветку (у нас же TOP=155)
 			BK.BrightManualTimer = 1000; 
-			speed_chime();
+			alarm_beep(1, TimerAdd);     // прерывистый сигнал аварии
 		} else {
-			buzzer_set_freq(0);      // ВЫКЛ
+			alarm_beep(0, 0);            // снимаем звук, если авария закончилась
+		}
+	#endif
+
+	// === Колокольчик скорости / ручника (работает независимо от аварии) ===
+	// speed_chime() рассчитан на вызов раз в 10 мс — вызываем его по таймеру.
+	// Во время аварии бузером владеет alarm_beep(), поэтому молчим.
+	#ifdef INT_HAND_BRAKE
+		if (!CRITICAL_ALARM_ACTIVE()) {
+			if (ChimeTimer >= 10) {
+				ChimeTimer = 0;
+				speed_chime();
+			}
+		} else {
+			ChimeTimer = 0;
 		}
 	#endif
 
@@ -493,8 +514,8 @@ static void timers_loop() {
 
 		EcuData[27] = 0xc7;		// IAC x2.
 
-		EcuData[29] = 0x0B;		// Скорость x32.
-		EcuData[30] = 0xE0;
+		//EcuData[29] = 0x0B;		// Скорость x32.
+		//EcuData[30] = 0xE0;
 
 		EcuData[34] = 0x3e;		// Расход топлива гц x256.
 		EcuData[35] = 0xe6;

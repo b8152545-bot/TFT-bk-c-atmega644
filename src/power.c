@@ -20,6 +20,15 @@
 
 #define LCD_BRIGHT_MIN 30
 
+// ---- Параметры звука критической аварии (в миллисекундах) ----
+// Паттерн: пищим ALARM_BEEP_ON_MS, затем молчим ALARM_BEEP_OFF_MS.
+#ifndef ALARM_BEEP_ON_MS
+	#define ALARM_BEEP_ON_MS   150
+#endif
+#ifndef ALARM_BEEP_OFF_MS
+	#define ALARM_BEEP_OFF_MS  150
+#endif
+
 //---------------------------------------------------------
 // Программный сброс через watchdog: MCU уйдёт в reset
 // через 15 мс, если не успеет сделать wdt_reset().
@@ -191,6 +200,57 @@ void speed_chime(void) {
 					ChimeState = 0;
 				}
 				break;
+		}
+	#endif
+}
+
+//---------------------------------------------------------
+// Прерывистый звук критической аварии (давление масла / ручник на скорости).
+//   active = 1 — авария активна, 0 — снята.
+//   dt     — прошедшее время в мс (берётся из главного цикла).
+//
+// Неблокирующий генератор: ALARM_BEEP_ON_MS пищим → ALARM_BEEP_OFF_MS молчим.
+// Пока авария активна, бузером владеет ТОЛЬКО эта функция.
+//---------------------------------------------------------
+void alarm_beep(uint8_t active, uint16_t dt) {
+	#ifdef BUZZER_PIN
+		static uint16_t acc = 0;
+		static uint8_t  on  = 0;
+		static uint8_t  was = 0;
+
+		if (!active) {
+			// Авария снята — один раз глушим и сбрасываем фазу.
+			if (was) {
+				buzzer_set_freq(0);
+			}
+			was = 0;
+			acc = 0;
+			on  = 0;
+			return;
+		}
+
+		if (!was) {
+			// Фронт аварии: сразу первый «пик», без задержки.
+			was = 1;
+			on  = 1;
+			acc = 0;
+			buzzer_set_freq(2000);
+		}
+
+		acc += dt;
+
+		if (on) {
+			if (acc >= ALARM_BEEP_ON_MS) {
+				acc = 0;
+				on  = 0;
+				buzzer_set_freq(0);
+			}
+		} else {
+			if (acc >= ALARM_BEEP_OFF_MS) {
+				acc = 0;
+				on  = 1;
+				buzzer_set_freq(2000);
+			}
 		}
 	#endif
 }
