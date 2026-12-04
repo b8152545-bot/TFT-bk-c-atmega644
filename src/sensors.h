@@ -12,6 +12,7 @@
 	void  sensors_save_tank(void);
 	void  array_save_tank(void);
 	void  sensors_save_oil(void);
+	void array_save_oil(void);
 
 	float sensors_get_fuel_liters(void);
 	float sensors_get_oil_pressure(void);
