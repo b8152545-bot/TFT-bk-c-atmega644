@@ -55,7 +55,7 @@ void power_n_light_status(void) {
 	}
 
 	#ifdef AUTO_BRIGHT_ENABLE
-		uint16_t light = read_ADC(ADC_PHOTO_CHANNEL);
+		uint16_t light = read_ADC_avg(ADC_PHOTO_CHANNEL);
 		BK.BrightMode = (light < 512) ? 1 : 0;   // 1 = ночь, 0 = день
 	#endif
 }
@@ -111,7 +111,7 @@ void apply_brightness(uint8_t lcd_val) {
 }
 
 uint8_t calc_target_bright(void) {
-    uint8_t light = read_ADC(ADC_PHOTO_CHANNEL) >> 2;   // 0..255
+    uint8_t light = read_ADC_avg(ADC_PHOTO_CHANNEL) >> 2;   // 0..255
 
     int32_t span = (int32_t)BK.BrightLCD[0] - (int32_t)BK.BrightLCD[1];
     if (span <= 0) span = 1;

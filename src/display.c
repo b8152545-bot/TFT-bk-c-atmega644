@@ -147,7 +147,7 @@ void draw_config_box(void) {
     oled_draw_mode(2);
 
     // 3. Читаем освещённость (переводим 0..1023 в 0..255)
-    uint8_t light = read_ADC(ADC_PHOTO_CHANNEL) >> 2;
+    uint8_t light = read_ADC_avg(ADC_PHOTO_CHANNEL) >> 2;
     uint8_t idx = (light < 128) ? 1 : 0; // Темно → нижний порог [1], Светло → верхний [0]
 
     char str1[10];
@@ -469,7 +469,7 @@ void draw_fuel_tank_calibration(void) {
 		str_left(22, 14, "L", 1);
 
 		// Напряжение
-		uint16_t adc = read_ADC(ADC_FUEL_CHANNEL);
+		uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
 		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 		int16_t v_mv = (int16_t)(v * 1000.0f);
 		n = fmt_s(buf, v_mv, 4);
@@ -527,7 +527,7 @@ void draw_oil_pressure_calibration(void) {
 		str_left(14, 14, "kgf/cm2", 7);
 
 		// Напряжение
-		uint16_t adc = read_ADC(ADC_OIL_CHANNEL);
+		uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
 		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 		int16_t v_mv = (int16_t)(v * 1000.0f);
 		n = fmt_s(buf, v_mv, 4);
@@ -726,7 +726,7 @@ void draw_menu_settings(void) {
 	
 
 	// 1 - Brightness (показываем день или ночь в зависимости от света)
-	uint8_t light = read_ADC(ADC_PHOTO_CHANNEL) >> 2;
+	uint8_t light = read_ADC_avg(ADC_PHOTO_CHANNEL) >> 2;
 	uint8_t idx = (light < 128) ? 1 : 0; // Темно → [1], Светло → [0]
 	
 	if (BK.SettingsCursor == 1) {
