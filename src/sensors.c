@@ -162,20 +162,21 @@ float sensors_get_oil_pressure(void) {
 	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 	float current_oil = interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
     
-    static float last_valid_fuel = 0.0f;
+    static float oil_filtered = 0.0f;
+    static uint8_t oil_first = 1;
     
-    // Если значение резко упало в ноль (отрыв контакта), 
-    // а до этого было больше 2 кг, возвращаем старое значение.
-    //if (current_oil == 0.0f && last_valid_fuel > 2.0f) {
-    //    return last_valid_fuel;
-    //}
-    
+ 
     // Плавное сглаживание (чтобы цифры не дёргались)
     // 0.8 — старые данные, 0.2 — новые. Чем больше 0.2, тем быстрее реакция.
-    last_valid_fuel = (last_valid_fuel * 0.8f) + (current_oil * 0.2f);
+    if (oil_first) { oil_filtered = current_oil; oil_first = 0; }
+    else { oil_filtered = (oil_filtered * 0.8f) + (current_oil * 0.2f); }
+
+    // Ограничение 0..6 кгс/см2
+    if (oil_filtered < 0.0f) oil_filtered = 0.0f;
+    if (oil_filtered > 6.0f) oil_filtered = 6.0f;
 
 
-	return interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
+	return oil_filtered;
 }
 
 //---------------------------------------------------------
@@ -271,3 +272,47 @@ void sensors_save_oil(void) {
 		eeprom_update_float((float*)(189 + i * 4), VoltOil[i]);
 	}
 }
+
+#ifdef SAVE_EEPROM_OIL
+
+    //=========================================================
+	//======== ЗАПИСЬ В EEPROM ================================
+	//=========================================================
+	#define OIL_CAL_POINTS_LOCAL  7
+	#define OIL_EEPROM_ADDR       189
+
+	// Тарировочная таблица датчика масла (в милливольтах)
+	const float OilCalibration[OIL_CAL_POINTS_LOCAL] PROGMEM = {
+		4012.0f,  //  0 кгс/см²
+		3949.0f,  //  1 кгс/см²
+		3833.0f,  //  2 кгс/см²
+		3688.0f,  //  3 кгс/см²
+		3407.0f,  //  4 кгс/см²
+		3248.0f,  //  5 кгс/см²
+		3064.0f   //  6 кгс/см²
+	};
+
+	//---------------------------------------------------------
+	// Запись тарировочной таблицы масла в EEPROM
+	//---------------------------------------------------------
+	void array_save_oil(void)
+	{
+		for (uint8_t i = 0; i < OIL_CAL_POINTS_LOCAL; i++)
+		{
+			float value_mv = pgm_read_float(&OilCalibration[i]);
+			
+			// ДЕЛИМ НА 1000, чтобы получить Вольты!
+			float value_v = value_mv / 1000.0f;
+
+			// Обновляем оперативную копию
+			VoltOil[i] = value_v;
+
+			// Записываем в EEPROM
+			eeprom_update_float(
+				(float*)(uintptr_t)(OIL_EEPROM_ADDR + i * sizeof(float)),
+				value_v
+			);
+		}
+	}
+
+#endif

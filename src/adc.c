@@ -18,6 +18,11 @@ void adc_init(void) {
 uint16_t read_ADC(uint8_t channel) {
 	// Смена канала (5-битный MUX, single-ended каналы 0..7)
 	ADMUX  = (1 << REFS0) | (channel & 0x07);
+
+	// Холостое преобразование после смены канала
+	ADCSRA |= (1 << ADSC);
+	while (ADCSRA & (1 << ADSC)) { }
+
 	ADCSRA |= (1 << ADSC);
 	while (ADCSRA & (1 << ADSC)) { }
 	return ADC;
@@ -48,7 +53,11 @@ uint16_t read_ADC_avg(uint8_t channel) {
     
     // Настраиваем канал
     ADMUX = (1 << REFS0) | (channel & 0x07);
-    
+
+    // Холостое преобразование: первый замер после смены канала MUX — мусор от прошлого канала
+    ADCSRA |= (1 << ADSC);
+    while (ADCSRA & (1 << ADSC)) { }
+
     for (uint8_t i = 0; i < ADC_SAMPLES; i++) {
         ADCSRA |= (1 << ADSC);
         while (ADCSRA & (1 << ADSC)) { }
@@ -57,4 +66,38 @@ uint16_t read_ADC_avg(uint8_t channel) {
     
     // Супербыстрое деление через сдвиг
     return (uint16_t)(sum >> ADC_SHIFT);
+}
+
+// Скользящее среднее (окно 8 значений)
+// Берет 8 последних усредненных значений и выдает их среднее.
+uint16_t read_ADC_smoothed(uint8_t channel) {
+    #define WINDOW_SIZE 8
+    static uint16_t buffer[WINDOW_SIZE] = {0};
+    static uint8_t index = 0;
+    static uint32_t sum = 0;
+    static uint8_t is_ready = 0;
+
+    // Сначала берем 64 замера (убираем ВЧ-помехи)
+    uint16_t raw = read_ADC_avg(channel);
+
+    if (!is_ready) {
+        // При старте заполняем весь буфер первым значением
+        for (uint8_t i = 0; i < WINDOW_SIZE; i++) {
+            buffer[i] = raw;
+        }
+        sum = (uint32_t)raw * WINDOW_SIZE;
+        is_ready = 1;
+    } else {
+        // Вычитаем самое старое значение из суммы, добавляем новое
+        sum -= buffer[index];
+        sum += raw;
+        buffer[index] = raw;
+        
+        // Двигаем индекс по кругу (кольцевой буфер)
+        index++;
+        if (index >= WINDOW_SIZE) index = 0;
+    }
+
+    // Делим на 8 (быстрый сдвиг)
+    return (uint16_t)(sum >> 3); 
 }
