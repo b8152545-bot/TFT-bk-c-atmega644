@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <avr/pgmspace.h>
 
 #include "blocks.h"
@@ -137,53 +138,96 @@ void draw_ce_errors(void) {
 	}
 }
 
-// Итоги поездки
-void draw_statistics(void) {
-	oled_set_font(u8g2_font_helvB08_tr);
-	uint8_t H = FontHeight + 5;
-	uint8_t row = 0;
-	char buf[12];
+// Итоги поездки (как в оригинале SECU-3_BK_12864_v3)
+const char TravelTime[]  PROGMEM = "TRAVEL_TIME";
+const char TravelDist[]  PROGMEM = "DISTANCE";
+const char TravelFuel[]  PROGMEM = "FUEL_CONSUMED";
+const char TravelSpeed[] PROGMEM = "AVERAGE_SPEED";
 
-	// Строка 1 — время в пути (в часах, один знак после запятой)
-	{
-		uint16_t hours10 = (uint16_t)(((uint32_t)BK.RideTimer * 10UL) / 3600UL);
-		uint8_t n = fmt_1dec(buf, (int16_t)hours10, 5);
-		str_left(12, row * H + 2, "TIME", 4);
-		str_right(126, row * H + 2, buf, n);
-	}
-	row++;
-	
-	// Строка 2 — путь (в километрах, целые)
-	{
-		uint32_t dist_km = (BK.DistRide + 500) / 1000;
-		if (dist_km > 32000) { dist_km = 32000; }
-		uint8_t n = fmt_s(buf, (int16_t)dist_km, 5);
-		oled_draw_xbmp(1, row * H + 2, Road_bits, Road_width, Road_height); // Иконка дороги
-		str_right(126, row * H + 2, buf, n);
-	}
-	row++;
-	
-	// Строка 3 — топливо (л)
-	{
-		uint32_t fuel_l_x10 = (BK.FuelRide + 50) / 100;
-		if (fuel_l_x10 > 999) fuel_l_x10 = 999; // <--- Ограничим до 99.9 л
-		uint8_t n = fmt_1dec(buf, (int16_t)(fuel_l_x10 > 32000 ? 32000 : fuel_l_x10), 5);
-		oled_draw_xbmp(1, row * H + 2, FuelCanister_bits, FuelCanister_width, FuelCanister_height); // Иконка канистры
-		str_right(126, row * H + 2, buf, n);
-	}
-	row++;
-	
-	// Строка 4 — средняя скорость
-	{
-		float avg = 0.0f;
-		if (BK.RideTimer > 0) {
-			avg = (float)BK.DistRide / (float)BK.RideTimer * 3.6f;
-		}
-		if (avg > 300.0f) avg = 300.0f; // <--- ДОБАВИТЬ ЗАЩИТУ
-		uint8_t n = fmt_1dec(buf, (int16_t)(avg * 10.0f), 5);
-		oled_draw_xbmp(1, row * H + 2, Speed_bits, Speed_width, Speed_height); // Иконка спидометра
-		str_right(126, row * H + 2, buf, n);
-	}
+static char StatBuffer[8] = {0};
+
+void draw_statistics(void) {
+    #define ROW_SPACE_FINISH 16
+    #define ROW_SHIFT 5
+
+    uint8_t Row = 0;
+    uint8_t y = 0;
+
+    oled_set_font(u8g2_font_helvB08_tr);
+
+    // Строка 1 - время поездки (минуты)
+    Row = 1;
+
+    uint16_t time_int = BK.RideTimer / 60;
+    uint8_t time_dec = ((BK.RideTimer % 60) * 10) / 60;
+
+    if (time_int > 999) time_int = 999;
+
+    snprintf(StatBuffer, sizeof(StatBuffer), "%3u.%1u",
+             (unsigned)time_int,
+             (unsigned)time_dec);
+
+    y = (Row - 1) * ROW_SPACE_FINISH + ROW_SHIFT;
+    oled_print_string_f(1, y, TravelTime, 11);
+    oled_print_string(100, y, StatBuffer, 5);
+
+
+    // Строка 2 - пройденное расстояние (км)
+    Row = 2;
+
+    uint32_t dist_int = BK.DistRide / 1000;
+    uint8_t dist_dec = ((BK.DistRide % 1000) * 10UL) / 1000;
+
+    if (dist_int > 9999) dist_int = 9999;
+
+    snprintf(StatBuffer, sizeof(StatBuffer), "%4lu.%1lu",
+             (unsigned long)dist_int,
+             (unsigned long)dist_dec);
+
+    y = (Row - 1) * ROW_SPACE_FINISH + ROW_SHIFT;
+    oled_print_string_f(1, y, TravelDist, 8);
+    oled_print_string(94, y, StatBuffer, 6);
+
+
+    // Строка 3 - израсходовано топлива (л)
+    Row = 3;
+
+    uint32_t fuel_int = BK.FuelRide / 1000;
+    uint8_t fuel_dec = ((BK.FuelRide % 1000) * 10UL) / 1000;
+
+    if (fuel_int > 999) fuel_int = 999;
+
+    snprintf(StatBuffer, sizeof(StatBuffer), "%3lu.%1lu",
+             (unsigned long)fuel_int,
+             (unsigned long)fuel_dec);
+
+    y = (Row - 1) * ROW_SPACE_FINISH + ROW_SHIFT;
+    oled_print_string_f(1, y, TravelFuel, 13);
+    oled_print_string(100, y, StatBuffer, 5);
+
+
+    // Строка 4 - средняя скорость (км/ч)
+    Row = 4;
+
+    uint32_t SpeedTmp = BK.DistRide * 36UL / 10UL;
+    uint16_t rt = BK.RideTimer;
+
+    uint32_t speed_int = rt ? SpeedTmp / rt : 0;
+    uint8_t speed_dec = rt ? ((SpeedTmp % rt) * 10UL) / rt : 0;
+
+    if (speed_int > 999) speed_int = 999;
+    if (speed_dec > 9) speed_dec = 9;
+
+    snprintf(StatBuffer, sizeof(StatBuffer), "%3lu.%1lu",
+             (unsigned long)speed_int,
+             (unsigned long)speed_dec);
+
+    y = (Row - 1) * ROW_SPACE_FINISH + ROW_SHIFT;
+    oled_print_string_f(1, y, TravelSpeed, 13);
+    oled_print_string(100, y, StatBuffer, 5);
+
+    #undef ROW_SPACE_FINISH
+    #undef ROW_SHIFT
 }
 //=============================================================================
 //======================== Блоки F (высокие, ~20px) ===========================
@@ -639,7 +683,7 @@ void draw_fuel_tank_level(uint8_t x, uint8_t y) {
 void draw_debag_fuel(uint8_t x, uint8_t y) {
 	uint8_t n;
 	char buf[10];
-	uint16_t adc = read_ADC(ADC_FUEL_CHANNEL);
+	uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
 	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 	int16_t v_mv = (int16_t)(v * 1000.0f);
 	n = fmt_s(buf, v_mv, 4);
@@ -661,7 +705,7 @@ void draw_debag_fuel(uint8_t x, uint8_t y) {
 void draw_debag_oil(uint8_t x, uint8_t y) {
 	uint8_t n;
 	char buf[10];
-	uint16_t adc = read_ADC(ADC_OIL_CHANNEL);
+	uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
 	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 	int16_t v_mv = (int16_t)(v * 1000.0f);
 	n = fmt_s(buf, v_mv, 4);
