@@ -8,6 +8,7 @@
 	extern uint8_t EcuData[MAX_DATA_SIZE + 2]; // <--- +2 для CRC
 	extern volatile uint8_t DataSize;
 	extern volatile uint8_t DataStatus;
+	extern volatile uint8_t NoSignalScreenShown;
 	extern int8_t DataShift;
 	extern volatile uint16_t DataLossTimer;
 

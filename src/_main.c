@@ -180,14 +180,24 @@ static void setup() {
 		}
 	#endif
 	
-	#ifdef SAVE_EEPROM_FUEL 
-		array_save_tank();
-		while (1){
+		// --- ЗАПИСЬ ТАРИРОВОК В EEPROM (ТОПЛИВО И МАСЛО) ---
+	#if defined(SAVE_EEPROM_FUEL) || defined(SAVE_EEPROM_OIL)
+		
+		#ifdef SAVE_EEPROM_FUEL
+			array_save_tank();
+		#endif
+		
+		#ifdef SAVE_EEPROM_OIL
+			array_save_oil();
+		#endif
+		
+		// Мигаем бузером, сигнализируя об успешной записи
+		while (1) {
 			_delay_ms(100);
 			buzzer_set_freq(0);
 			_delay_ms(100);
 			buzzer_set_freq(2000);
-		};
+		}
 	#endif
 
 	read_eeprom();
@@ -249,16 +259,27 @@ static void loop() {
     #endif
 
     // === ПРОВЕРКА ПОТЕРИ СВЯЗИ С SECU (3 секунды) ===
-    if (DataLossTimer >= 3000 && DataStatus != 0) {
-        DataStatus = 0; // Сбрасываем статус, чтобы UART снова ловил '@'
-        
-        if (!BK.ScreenChange) {
-            draw_lcd_no_signal();
-        }
-        
-        // Очищаем старый таймер отрисовки, чтобы он не мешал
-        LCDTimer = 0;
-    }
+    // === ПРОВЕРКА ПОТЕРИ СВЯЗИ С SECU ===
+	if (DataLossTimer >= 3000 && !NoSignalScreenShown) {
+
+		NoSignalScreenShown = 1;
+
+		BK.ScreenChange = 0;
+		LCDTimer = 0;
+
+		draw_lcd_no_signal();
+	}
+
+	// Если связи нет — блокируем отрисовку экранов с данными
+	if (DataLossTimer >= 3000) {
+
+		if (BtnActionTimer >= 30) {
+			BtnActionTimer = 0;
+			buttons_clear();
+		}
+
+		return;
+	}
 
     // Если связи нет — не даем рисовать экраны с данными, только кнопки
     if (DataLossTimer >= 3000) {

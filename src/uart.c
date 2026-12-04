@@ -27,6 +27,7 @@ int8_t DataShift = 0;
 // 2 - пакет принят, ожидание обработки,
 // 3 - ошибка приема.
 volatile uint8_t DataStatus = 0;
+volatile uint8_t NoSignalScreenShown = 0;
 
 void uart_init() {
 	// Подтяжка на RX-пине (PD0), чтобы при отсутствии SECU не было шума
@@ -122,6 +123,7 @@ ISR(USART0_RX_vect) {
 				if (crc_ok) {
 					DataStatus = 2;
 					DataLossTimer = 0; // <--- СБРАСЫВАЕМ ТАЙМЕР ПРИ УСПЕШНОМ ПАКЕТЕ
+					NoSignalScreenShown = 0;  // Связь восстановлена
 				} else {
 					DataStatus = 0; // Битый пакет, сбрасываем
 				}
@@ -131,24 +133,7 @@ ISR(USART0_RX_vect) {
 			MarkerByte = 1;
 			break;
 		default:
-		 	/*if (MarkerByte) {	// Следующий байт после символа подмены.
-		 		switch (OneByte) {
-		 			case TFOBEGIN:
-		 				OneByte = FOBEGIN;
-		 				break;
-		 			case TFIOEND:
-		 				OneByte = FIOEND;
-		 				break;
-		 			case TFESC:
-		 				OneByte = FESC;
-		 				break;
-		 			default:		// Если ничего не совпало, значит косяк.
-		 				DataStatus = 0;
-		 				MarkerByte = 0;
-		 				return;
-		 		}
-		 		MarkerByte = 0;
-		 	}*/
+
 			if (MarkerByte) {
                 switch (OneByte) {
                     case TFOBEGIN: OneByte = FOBEGIN; break;
@@ -161,11 +146,7 @@ ISR(USART0_RX_vect) {
                 }
                 MarkerByte = 0;
             }
-			/*EcuData[RxBuffPos] = OneByte;
-			RxBuffPos++;
-			// Превышена максимальная длина пакета.
-			if (RxBuffPos > MAX_DATA_SIZE) {DataStatus = 0;}
-			break;*/
+
 			// ЗАЩИТА: пишем, только если есть место в массиве
             if (RxBuffPos < MAX_DATA_SIZE + 2) {
                 EcuData[RxBuffPos] = OneByte;
