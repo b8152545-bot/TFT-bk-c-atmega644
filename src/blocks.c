@@ -259,7 +259,8 @@ void draw_ff_fc_f(uint8_t x, uint8_t y) {
 	}
 
 	oled_set_font(u8g2_font_helvB12_tn);
-	str_right(x + 40 - 2, y + 4, buf, n);
+	//str_right(x + 40 - 2, y + 4, buf, n);
+	str_right(x + 40, y + 4, buf, n);
 }
 
 // Температура ОЖ (F).
@@ -299,7 +300,7 @@ void draw_distance_f(uint8_t x, uint8_t y) {
 	str_right(x + 40 - 1, y + 11, buf, n);
 }
 
-// Суточный  пробег (F, 1 строка).
+// Суточный  пробел (F, 1 строка).
 void draw_distance_f_1(uint8_t x, uint8_t y) {
 	oled_set_font(u8g2_font_helvB10_tn);
 	oled_draw_xbmp(x + 6, y + 2, Road_bits, Road_width, Road_height);
@@ -307,12 +308,13 @@ void draw_distance_f_1(uint8_t x, uint8_t y) {
 	char buf[10];
 	// Строка 1 — суточный пробег, км ×10
 	uint32_t day_x10 = ((BK.DistDay + BK.DistRide) * 10UL + 500) / 1000;
-	if (day_x10 > 99999) { day_x10 = 99999; }
+	
+	// ЗАЩИТА ОТ ПЕРЕПОЛНЕНИЯ int16_t (максимум 32000, чтобы с запасом)
+	if (day_x10 > 32000) { day_x10 = 32000; }
+	
 	uint8_t n = fmt_1dec(buf, (int16_t)day_x10, 5);
 	
 	str_right(x + 40 + 20, y + 4, buf, n);
-
-
 }
 
 // ДАД, абсолютное давление (F).

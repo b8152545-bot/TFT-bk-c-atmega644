@@ -60,53 +60,6 @@ static float interp(const float* table, uint8_t points, float v, float step) {
 	return 0.0f;
 }
 
-/*float sensors_get_fuel_liters(void) {
-    uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
-    float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-    float raw_fuel = 0.0f;
-
-    // 1. Получаем "сырое" значение (твоя логика для 41-го литра)
-    if (v > 0.1f && v <= VoltTank[TANK_CAL_POINTS - 1]) {
-        raw_fuel = 41.0f;
-    } else {
-        raw_fuel = interp(VoltTank, TANK_CAL_POINTS, v, 1.0f);
-    }
-
-	// Как подобрать коэффициенты (если захочешь покрутить)
-	// alpha = 0.03f (на ходу) — цифра будет "задумчивой". 
-	// Если бензин сильно плещет, можешь уменьшить до 0.01f. 
-	// Если наоборот, кажется, что показания вообще замерли намертво — увеличь до 0.05f.
-	// alpha = 0.30f (на стоянке) — при заливке бензина цифра будет плавно расти 
-	// в течение пары секунд. Вполне комфортно для глаза.
-    // 2. УМНЫЙ ФИЛЬТР (Зависит от скорости)
-    static float filtered_fuel = 0.0f;
-    static uint8_t first_run = 1;
-
-    if (first_run) {
-        filtered_fuel = raw_fuel;
-        first_run = 0;
-    } else {
-        // Узнаем скорость (29 - индекс скорости в SECU)
-        float speed = build_speed(29);
-        float alpha;
-
-        if (speed > 3.0f) {
-            // НА ХОДУ: Бензин плещется. Делаем очень плавный фильтр.
-            // Цифра будет меняться медленно, сглаживая волны.
-            alpha = 0.03f; 
-        } else {
-            // СТОИМ (например, на заправке): Надо видеть реальный уровень.
-            // Быстро догоняем новое значение.
-            alpha = 0.30f;
-        }
-
-        // Формула сглаживания: (Старое + (Новое - Старое) * Коэффициент)
-        filtered_fuel = filtered_fuel + alpha * (raw_fuel - filtered_fuel);
-    }
-
-    return filtered_fuel;
-}*/
-
 float sensors_get_fuel_liters(void) {
     uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
     float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
@@ -162,21 +115,15 @@ float sensors_get_oil_pressure(void) {
 	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 	float current_oil = interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
     
-    static float oil_filtered = 0.0f;
-    static uint8_t oil_first = 1;
+    static float last_valid_fuel = 0.0f;
     
  
     // Плавное сглаживание (чтобы цифры не дёргались)
     // 0.8 — старые данные, 0.2 — новые. Чем больше 0.2, тем быстрее реакция.
-    if (oil_first) { oil_filtered = current_oil; oil_first = 0; }
-    else { oil_filtered = (oil_filtered * 0.8f) + (current_oil * 0.2f); }
-
-    // Ограничение 0..6 кгс/см2
-    if (oil_filtered < 0.0f) oil_filtered = 0.0f;
-    if (oil_filtered > 6.0f) oil_filtered = 6.0f;
+    last_valid_fuel = (last_valid_fuel * 0.8f) + (current_oil * 0.2f);
 
 
-	return oil_filtered;
+	return interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
 }
 
 //---------------------------------------------------------
@@ -185,6 +132,14 @@ float sensors_get_oil_pressure(void) {
 void sensors_save_tank(void) {
 	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
 		eeprom_update_float((float*)(25 + i * 4), VoltTank[i]);
+	}
+}
+
+// Восстановить тарировку бака из EEPROM (нужно при отмене калибровки,
+// т.к. калибровка пишет прямо в рабочую таблицу VoltTank[]).
+void sensors_load_tank(void) {
+	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
+		VoltTank[i] = eeprom_read_float((float*)(25 + i * 4));
 	}
 }
 
@@ -273,6 +228,13 @@ void sensors_save_oil(void) {
 	}
 }
 
+// Восстановить тарировку масла из EEPROM (отмена калибровки).
+void sensors_load_oil(void) {
+	for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
+		VoltOil[i] = eeprom_read_float((float*)(189 + i * 4));
+	}
+}
+
 #ifdef SAVE_EEPROM_OIL
 
     //=========================================================
@@ -284,7 +246,7 @@ void sensors_save_oil(void) {
 	// Тарировочная таблица датчика масла (в милливольтах)
 	const float OilCalibration[OIL_CAL_POINTS_LOCAL] PROGMEM = {
 		4012.0f,  //  0 кгс/см²
-		3949.0f,  //  1 кгс/см²
+		3944.0f,  //  1 кгс/см²
 		3833.0f,  //  2 кгс/см²
 		3688.0f,  //  3 кгс/см²
 		3407.0f,  //  4 кгс/см²

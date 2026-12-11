@@ -12,6 +12,7 @@
 #include "rtc.h"
 #include <avr/eeprom.h>
 #include "power.h"
+#include "functions.h"			// reset_trip_stats()
 
 
 /*
@@ -43,8 +44,10 @@ void buttons_init() {
 }
 
 void button_action(void) {
-	// Навигация между экранами — только если не в калибровке
-	uint8_t cal_active = (BK.FuelTankCalState || BK.OilPressureCalState || BK.TimeSetState || (BK.ScreenMode == 6));
+	// Навигация между экранами — только если не в калибровке.
+	// Экраны 6 (меню), 7 (бак) и 8 (масло) — модальные: у них своя обработка кнопок.
+	uint8_t cal_active = (BK.FuelTankCalState || BK.OilPressureCalState || BK.TimeSetState ||
+	                      (BK.ScreenMode == 6) || (BK.ScreenMode == 7) || (BK.ScreenMode == 8));
 	if (!cal_active) {
 		// RIGHT — вперёд, с wrap
 		if (ButtonState[2] == 201) {        // индекс 2 = RIGHT
@@ -64,7 +67,18 @@ void button_action(void) {
 
 	switch (BK.ScreenMode) {
 		case 0: break;
-		case 1: break;
+		case 1: {  // Второй экран: сброс суточного пробега и расхода (длинный UP)
+			if (ButtonState[0] == 202) {
+				// Есть что сбрасывать? (суточное = база из EEPROM + поездка)
+				if ((BK.DistDay + BK.DistRide) > 0 ||
+					(BK.FuelDay + BK.FuelRide) > 0) {
+					reset_trip_stats();
+					beep_short();            // звуковое подтверждение сброса
+				}
+				ButtonState[0] = 100;        // поглощаем событие, пока кнопка зажата
+			}
+		}
+			break;
 		case 2: {  // acceleration — настройка FuelConsumptionRatio
 			if (ButtonState[0] == 201) {
 				if (BK.FuelConsumptionRatio < 125) BK.FuelConsumptionRatio++;
@@ -79,6 +93,7 @@ void button_action(void) {
 		case 3: {  // ce_errors — сброс длинным Up
 			if (ButtonState[0] == 202) {
 				for (uint8_t i = 0; i < MAX_CE_BITS_COUNT; i++) { BK.CountCE[i] = 0; }
+				beep_short();
 				ButtonState[0] = 100;
 			}
 		}	
@@ -91,40 +106,48 @@ void button_action(void) {
 					BK.HoursBox  = now.hour;
 					BK.MinuteBox = now.minute;
 					BK.TimeSetState = 1;
+					beep_short();
 					ButtonState[0] = 100;
 				}
 				if (ButtonState[3] == 201) {         // Left → выход
 					BK.TimeSetState = 0;
 					BK.ScreenMode = 0;
 					BK.ScreenChange = -1;
+					beep_short();
 					ButtonState[3] = 100;
 				}
 			}
 			else if (BK.TimeSetState == 1) {
 				if (ButtonState[0] == 201) {
 					BK.HoursBox = (BK.HoursBox + 1) % 24;
+					beep_short();
 					ButtonState[0] = 100;
 				}
 				if (ButtonState[1] == 201) {
 					BK.HoursBox = (BK.HoursBox + 23) % 24;
+					beep_short();
 					ButtonState[1] = 100;
 				}
 				if (ButtonState[2] == 201) {          // Right → к минутам
 					BK.TimeSetState = 2;
+					beep_short();
 					ButtonState[2] = 100;
 				}
 				if (ButtonState[3] == 201) {          // Left → отмена
 					BK.TimeSetState = 0;
+					beep_short();
 					ButtonState[3] = 100;
 				}
 			}
 			else if (BK.TimeSetState == 2) {
 				if (ButtonState[0] == 201) {
 					BK.MinuteBox = (BK.MinuteBox + 1) % 60;
+					beep_short();
 					ButtonState[0] = 100;
 				}
 				if (ButtonState[1] == 201) {
 					BK.MinuteBox = (BK.MinuteBox + 59) % 60;
+					beep_short();
 					ButtonState[1] = 100;
 				}
 				if (ButtonState[2] == 201) {          // Right → сохранение
@@ -132,10 +155,12 @@ void button_action(void) {
 					BK.TimeSetState = 0;
 					BK.ScreenMode = 0;
 					BK.ScreenChange = -1;
+					beep_short();
 					ButtonState[2] = 100;
 				}
 				if (ButtonState[3] == 201) {          // Left → назад к часам
 					BK.TimeSetState = 1;
+					beep_short();
 					ButtonState[3] = 100;
 				}
 			}
@@ -145,11 +170,13 @@ void button_action(void) {
 			if (ButtonState[0] == 201) {
 				BK.TM1637DataType = (BK.TM1637DataType + 1) % 9;
 				eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
+				beep_short();
 				ButtonState[0] = 100;
 			}
 			if (ButtonState[1] == 201) {
 				BK.TM1637DataType = (BK.TM1637DataType + 8) % 9;
 				eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
+				beep_short();
 				ButtonState[1] = 100;
 			}
 		}
@@ -159,11 +186,13 @@ void button_action(void) {
 			if (ButtonState[2] == 201) { // RIGHT
 				if (BK.SettingsCursor < 3) BK.SettingsCursor++;
 				else BK.SettingsCursor = 0;
+				beep_short();
 				ButtonState[2] = 100;
 			}
 			if (ButtonState[3] == 201) { // LEFT
 				if (BK.SettingsCursor > 0) BK.SettingsCursor--;
 				else BK.SettingsCursor = 3;
+				beep_short();
 				ButtonState[3] = 100;
 			}
 
@@ -186,6 +215,7 @@ void button_action(void) {
 					apply_brightness(BK.BrightLCD[2]);      // Применяем
 					BK.BrightManualTimer = 3000;            // Блокируем автояркость на 3 сек
 				}
+				beep_short();
 				ButtonState[0] = 100;
 			}
 			
@@ -206,6 +236,7 @@ void button_action(void) {
 					apply_brightness(BK.BrightLCD[2]);
 					BK.BrightManualTimer = 3000;
 				}
+				beep_short();
 				ButtonState[1] = 100;
 			}
 
@@ -231,22 +262,43 @@ void button_action(void) {
 			break;
 		case 7: {  // fuel_tank_cal
 			if (BK.FuelTankCalState == 0) {
-				if (ButtonState[0] == 201) { // Нажали UP
-					BK.FuelTankCalState = 1; // Начинаем калибровку!
+				if (ButtonState[0] == 201) {          // UP — начать калибровку
+					BK.FuelTankCalState = 1;
+					beep_short();
+					ButtonState[0] = 100;
 				}
-				if (ButtonState[3] == 201) { // Нажали LEFT
-					// Выходим обратно на главный экран
+				if (ButtonState[2] == 201) {          // RIGHT — следующий экран (7 -> 8 -> 0)
+					BK.ScreenChange = 1;
+					BK.ScreenMode = (BK.ScreenMode >= 8) ? 0 : (BK.ScreenMode + 1);
+					ButtonState[2] = 100;
+				}
+				if (ButtonState[3] == 201) {          // LEFT — выход на главный экран
 					BK.ScreenMode = 0;
+					BK.ScreenChange = -1;
+					beep_short();
+					ButtonState[3] = 100;
 				}
 			}
 			else if (BK.FuelTankCalState >= 1 && BK.FuelTankCalState <= TANK_CAL_POINTS) {
-				if (ButtonState[0] == 201) { // Нажали UP
-					uint16_t adc = read_ADC(ADC_FUEL_CHANNEL); // Читаем напряжение с датчика
-					VoltTank[BK.FuelTankCalState - 1] = (float)adc * REFERENCE_VOLTAGE / 1024.0f; // Сохраняем в массив
-					BK.FuelTankCalState++; // Переходим к следующему литру
+				if (ButtonState[0] == 201) { // UP — замер + вперёд
+					uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);   // усреднение, как в рабочем коде датчиков
+					VoltTank[BK.FuelTankCalState - 1] = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
+					BK.FuelTankCalState++;
+					beep_short();
+					ButtonState[0] = 100;
 				}
-				if (ButtonState[1] == 201) { // Нажали DOWN
-					if (BK.FuelTankCalState > 1) { BK.FuelTankCalState--; } // Шаг назад
+				if (ButtonState[1] == 201) { // DOWN — шаг назад
+					if (BK.FuelTankCalState > 1) { BK.FuelTankCalState--; }
+					beep_short();
+					ButtonState[1] = 100;
+				}
+				if (ButtonState[3] == 201) { // LEFT — отмена и выход (без сохранения)
+					sensors_load_tank();
+					BK.FuelTankCalState = 0;
+					BK.ScreenMode = 0;
+					BK.ScreenChange = -1;
+					beep_short();
+					ButtonState[3] = 100;
 				}
 			} 
 			/*Что происходит: У тебя в configuration.h написано #define TANK_CAL_POINTS 41. 
@@ -258,50 +310,68 @@ void button_action(void) {
 			затем переключает экран на следующий шаг.
 			DOWN — позволяет вернуться на шаг назад, если ты ошибся (например, 
 			налил слишком много бензина и хочешь перемерить предыдущую точку).*/
-			else {   // финиш
-				if (ButtonState[0] == 201 || ButtonState[1] == 201) {
+			else {   // финиш — сохранить и выйти
+				if (ButtonState[0] == 201 || ButtonState[1] == 201 || ButtonState[3] == 201) {
 					sensors_save_tank();
 					BK.FuelTankCalState = 0;
 					BK.ScreenMode = 0;
 					BK.ScreenChange = -1;
-					ButtonState[0] = ButtonState[1] = 100;
+					beep_short();
+					ButtonState[0] = ButtonState[1] = ButtonState[3] = 100;
 				}
 			}
 		}	
 			break;
 		case 8: {  // oil_pressure_cal
 			if (BK.OilPressureCalState == 0) {
-				if (ButtonState[0] == 201) {
+				if (ButtonState[0] == 201) {          // UP — начать
 					BK.OilPressureCalState = 1;
+					beep_short();
 					ButtonState[0] = 100;
 				}
-				if (ButtonState[3] == 201) {
-					BK.OilPressureCalState = 0;
+				if (ButtonState[2] == 201) {          // RIGHT — следующий экран (8 -> 0)
+					BK.ScreenChange = 1;
+					BK.ScreenMode = (BK.ScreenMode >= 8) ? 0 : (BK.ScreenMode + 1);
+					ButtonState[2] = 100;
+				}
+				if (ButtonState[3] == 201) {          // LEFT — выход на главный экран
 					BK.ScreenMode = 0;
 					BK.ScreenChange = -1;
+					beep_short();
 					ButtonState[3] = 100;
 				}
 			}
 			else if (BK.OilPressureCalState >= 1 && BK.OilPressureCalState <= OIL_CAL_POINTS) {
-				if (ButtonState[0] == 201) {
-					uint16_t adc = read_ADC(ADC_OIL_CHANNEL);
+				if (ButtonState[0] == 201) {          // UP — замер + вперёд
+					uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);    // усреднение, как в рабочем коде датчиков
 					VoltOil[BK.OilPressureCalState - 1] =
 						(float)adc * REFERENCE_VOLTAGE / 1024.0f;
 					BK.OilPressureCalState++;
+					beep_short();
 					ButtonState[0] = 100;
 				}
-				if (ButtonState[1] == 201) {
+				if (ButtonState[1] == 201) {          // DOWN — шаг назад
 					if (BK.OilPressureCalState > 1) { BK.OilPressureCalState--; }
+					beep_short();
 					ButtonState[1] = 100;
 				}
+				if (ButtonState[3] == 201) {          // LEFT — отмена и выход (без сохранения)
+					sensors_load_oil();
+					BK.OilPressureCalState = 0;
+					BK.ScreenMode = 0;
+					BK.ScreenChange = -1;
+					beep_short();
+					ButtonState[3] = 100;
+				}
 			}
-			else {
-				if (ButtonState[0] == 201 || ButtonState[1] == 201) {
+			else {   // финиш — сохранить и выйти
+				if (ButtonState[0] == 201 || ButtonState[1] == 201 || ButtonState[3] == 201) {
 					sensors_save_oil();
 					BK.OilPressureCalState = 0;
 					BK.ScreenMode = 0;
 					BK.ScreenChange = -1;
-					ButtonState[0] = ButtonState[1] = 100;
+					beep_short();
+					ButtonState[0] = ButtonState[1] = ButtonState[3] = 100;
 				}
 			}
 		}	

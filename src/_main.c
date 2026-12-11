@@ -554,11 +554,11 @@ static void timers_loop() {
 
 		EcuData[84] = 0xb6;		// Fan PWM x2.
 
-		BK.DistDay = 151000;
-		BK.DistAll = 23800000;
+		//BK.DistDay = 151000;
+		//BK.DistAll = 23800000;
 
-		BK.FuelDay = 14400;
-		BK.FuelAll = 2104000;
+		//BK.FuelDay = 14400;
+		//BK.FuelAll = 2104000;
 	}
 
 #endif

@@ -28,4 +28,8 @@
 	// Проверка битов CE (обновляет BK.CountCE и BK.StatusCE).
 	void     check_ce_errors(void);
 
+	// Сброс суточной статистики: суточный пробег и суточный расход топлива.
+	// Обнуляет RAM и сохраняет нули в EEPROM, сохраняя общий одометр.
+	void     reset_trip_stats(void);
+
 #endif

@@ -18,7 +18,7 @@
 #include "tm1637.h"
 #include "timers.h"
 
-#define LCD_BRIGHT_MIN 30
+//#define LCD_BRIGHT_MIN 30	// Минимальная яркость
 
 // ---- Параметры звука критической аварии (в миллисекундах) ----
 // Паттерн: пищим ALARM_BEEP_ON_MS, затем молчим ALARM_BEEP_OFF_MS.
@@ -260,7 +260,7 @@ void alarm_beep(uint8_t active, uint16_t dt) {
 //---------------------------------------------------------
 static void show_power_off_msg(void) {
 	oled_clear_buffer();
-	oled_set_font(u8g2_font_helvB10_tn);
+	oled_set_font(u8g2_font_helvB08_tr);
 
 	const char msg[] = "POWER OFF";
 
@@ -299,7 +299,8 @@ void power_off(void) {
 
 	// === СРАЗУ гасим приборку, стрелки, TM1637 ===
 	OCR1A = 255;   // HIGH = приборка ВЫКЛ (инверсный драйвер)                 // Панель OFF
-	PORTD |= (1 << 4);         // Стрелки OFF (HIGH)
+	//PORTD |= (1 << 4);         // Стрелки OFF (HIGH)
+	SET_PIN_MODE_OUTPUT(PWM_ARROW_PIN);
 	#ifdef TM1637_ENABLE
 		tm1637_set_brightness(0);
 		tm1637_clear();

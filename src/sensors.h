@@ -10,8 +10,10 @@
 
 	void  sensors_init_defaults(void);
 	void  sensors_save_tank(void);
+	void  sensors_load_tank(void);   // перечитать тарировку бака из EEPROM (отмена калибровки)
 	void  array_save_tank(void);
 	void  sensors_save_oil(void);
+	void  sensors_load_oil(void);    // перечитать тарировку масла из EEPROM (отмена калибровки)
 	void array_save_oil(void);
 
 	float sensors_get_fuel_liters(void);

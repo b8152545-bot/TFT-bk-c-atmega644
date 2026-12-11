@@ -346,7 +346,7 @@ static void tft_fill_screen(uint16_t color)
     wdt_reset();
 }
 
- #ifdef DEBUG_MODE
+#ifdef DEBUG_MODE
 void oled_test_panel(void)
 {
     uint32_t i;
@@ -467,13 +467,7 @@ void oled_init(uint8_t brightness, uint8_t rotation)
 
     tft_init_sequence();
 
-    // было: 
-    //tft_write_reg1(0x36, 0x28);   // MV=1, BGR=1 
-    //tft_write_reg1(0x36, 0xE8);
-    // стало: 
-    //tft_write_reg1(0x36, 0x20);   // MV=1, RGB (без BGR) 
-
-        // Оставил классические ILI9341 и добавил ST7789 (0x60, 0xA0, 0xC0)
+    // Оставил классические ILI9341 и добавил ST7789 (0x60, 0xA0, 0xC0)
     static const uint8_t madctl_vals[8] = {0x28, 0x68, 0xE8, 0xA8, 0x60, 0xA0, 0xC0, 0x00};
     tft_write_reg1(0x36, madctl_vals[rotation & 7]);
 

@@ -26,11 +26,9 @@ extern volatile uint8_t MainTimer; // Основной счетчики врем
 
 // Экран приветствия
 void draw_init() {
-    #define STEP_DELAY_LCD     30   // мс
-    #define STEP_DELAY_TM1637  105   // мс
+    #define STEP_DELAY_LCD     25   // мс30
+    #define STEP_DELAY_TM1637  50   // мс105
 
-	    // ДИАГНОСТИКА: показываем 0 (заглушка, чтобы не мешало)
-    //tm1637_show_number(0, 0);
 	tm1637_clear();
     // 1. Сначала гасим подсветку перед любой отрисовкой
     oled_set_contrast(0);
@@ -81,7 +79,7 @@ void draw_init() {
             InitSegmentTimer += elapsed;
         #endif
 
-        // --- Плавное зажигание подсветки (в 2 раза быстрее) ---
+        // --- Плавное зажигание подсветки ---
         if (InitLCDTimer >= (STEP_DELAY_LCD)) {
             InitLCDTimer = 0;
             if (j < 42) {
@@ -122,7 +120,7 @@ void draw_init() {
                 State = 4;             // Переходим в режим отладки
             } else if (State == 3) {
                 // ВЫВОДИМ ЯРКОСТЬ НА TM1637
-                //tm1637_show_number(BK.BrightLCD[2], 0);
+				//tm1637_show_number(BK.BrightLCD[2], 0);
                 State = 4; // Останавливаем, чтобы не спамить в шину каждые 30 мс
             }
 
@@ -453,8 +451,8 @@ void draw_fuel_tank_calibration(void) {
 	if (BK.FuelTankCalState == 0) {
 		// Приветствие
 		str_left(6, 10, "CALIBRATION TANK", 16);
-		str_left(6, 26, "Push UP to start", 16);
-		str_left(6, 42, "Push LEFT to exit", 17);
+		str_left(6, 26, "UP TO START", 11);
+		str_left(6, 42, "LEFT TO EXIT", 12);
 	}
 	else if (BK.FuelTankCalState >= 1 && BK.FuelTankCalState <= TANK_CAL_POINTS) {
 		// Шаг калибровки: 1 = 0 л, 41 = 40 л
@@ -475,16 +473,17 @@ void draw_fuel_tank_calibration(void) {
 		n = fmt_s(buf, v_mv, 4);
 		str_left(50, 14, "U=", 2);
 		str_left(66, 14, buf, n);
-		str_left(88, 14, "mV", 2);
+		str_left(88, 14, "MV", 2);
 
-		// Прогресс: XX/41
-		str_left(6, 26, "Step:", 5);
+		// Прогресс: STEP X OF 41
+		str_left(6, 26, "STEP", 4);
 		n = fmt_s(buf, (int16_t)BK.FuelTankCalState, 2);
 		str_left(40, 26, buf, n);
-		str_left(56, 26, "/41", 3);
+		str_left(56, 26, "OF 41", 5);
 
-		// Подсказки
-		str_left(6, 38, "UP=save  DOWN=back", 18);
+		// Подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z; одна строка не влезает по ширине)
+		str_left(2, 36, "UP=SAVE DOWN=BACK", 17);
+		str_left(2, 44, "LEFT=EXIT", 9);
 
 		// Прогресс-бар
 		oled_draw_frame(6, 52, 116, 8);
@@ -493,9 +492,9 @@ void draw_fuel_tank_calibration(void) {
 	}
 	else if (BK.FuelTankCalState > TANK_CAL_POINTS) {
 		// Финиш
-		str_left(4, 20, "CONGRATULATIONS!", 16);
-		str_left(20, 36, "Tank calibrated", 15);
-		str_left(4, 52, "Push UP or DOWN to exit", 23);
+		str_left(9, 20, "CONGRATULATIONS", 15);
+		str_left(11, 36, "TANK CALIBRATED", 15);
+		str_left(12, 52, "UP OR DOWN EXIT", 15);
 	}
 
 	oled_send_buffer();
@@ -513,8 +512,8 @@ void draw_oil_pressure_calibration(void) {
 
 	if (BK.OilPressureCalState == 0) {
 		str_left(4, 10, "PRESSURE SENSOR OIL", 19);
-		str_left(4, 26, "Push UP to start", 16);
-		str_left(4, 42, "Push LEFT to exit", 17);
+		str_left(4, 26, "UP TO START", 11);
+		str_left(4, 42, "LEFT TO EXIT", 12);
 	}
 	else if (BK.OilPressureCalState >= 1 && BK.OilPressureCalState <= OIL_CAL_POINTS) {
 		uint8_t pressure = BK.OilPressureCalState - 1;
@@ -524,7 +523,7 @@ void draw_oil_pressure_calibration(void) {
 		// Давление крупно
 		n = fmt_s(buf, pressure, 1);
 		str_left(6, 14, buf, n);
-		str_left(14, 14, "kgf/cm2", 7);
+		str_left(14, 14, "KGF CM2", 7);
 
 		// Напряжение
 		uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
@@ -533,20 +532,22 @@ void draw_oil_pressure_calibration(void) {
 		n = fmt_s(buf, v_mv, 4);
 		str_left(56, 26, "U=", 2);
 		str_left(72, 26, buf, n);
-		str_left(96, 26, "mV", 2);
+		str_left(96, 26, "MV", 2);
 
-		// Прогресс
-		str_left(6, 38, "Step:", 5);
+		// Прогресс: STEP X OF 7
+		str_left(6, 38, "STEP", 4);
 		n = fmt_s(buf, (int16_t)BK.OilPressureCalState, 1);
 		str_left(40, 38, buf, n);
-		str_left(50, 38, "/7", 2);
+		str_left(50, 38, "OF 7", 4);
 
-		str_left(4, 50, "UP=save DOWN=back", 17);
+		// Подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z; одна строка не влезает по ширине)
+		str_left(2, 46, "UP=SAVE DOWN=BACK", 17);
+		str_left(2, 54, "LEFT=EXIT", 9);
 	}
 	else if (BK.OilPressureCalState > OIL_CAL_POINTS) {
-		str_left(4, 20, "CONGRATULATIONS!", 16);
-		str_left(4, 36, "Sensor calibrated", 17);
-		str_left(4, 52, "Push UP or DOWN to exit", 23);
+		str_left(9, 20, "CONGRATULATIONS", 15);
+		str_left(5, 36, "SENSOR CALIBRATED", 17);
+		str_left(12, 52, "UP OR DOWN EXIT", 15);
 	}
 
 	oled_send_buffer();
@@ -564,48 +565,60 @@ void draw_time_set(void) {
 
 	if (BK.TimeSetState == 0) {
 		// Показ времени (не редактирование)
-		str_left(6, 10, "SETTING TIME", 12);
-		str_left(6, 26, "UP long: start", 14);
-		str_left(6, 42, "Left: exit", 10);
+		str_left(6, 3,  "SETTING TIME", 12);
+		str_left(6, 15, "UP LONG  START", 14);
+		str_left(6, 54, "LEFT   EXIT", 11);
 
 		// Текущее время
+		oled_set_font(u8g2_font_helvB12_tn);
 		n = fmt_s(buf, now.hour, 2);
-		str_left(50, 26, buf, n);
-		str_left(72, 26, ":", 1);
+		str_left(40, 26, buf, n);
 		n = fmt_s(buf, now.minute, 2);
-		str_left(80, 26, buf, n);
+		str_left(70, 26, buf, n);
+
+		// Точка мигает
+		static uint8_t blink = 0;
+		blink ^= 1;
+		if (blink) { str_left(62, 26, ".", 1);}
 	}
 	else if (BK.TimeSetState == 1) {
 		// Установка часов
-		str_left(6, 10, "SET HOURS", 9);
-		str_left(6, 26, "UP/DOWN: change", 15);
-		str_left(6, 42, "Right: next", 11);
-		str_left(6, 54, "Left: cancel", 12);
+		oled_set_font(u8g2_font_helvB08_tr);
+		str_left(6, 3, "SET HOURS", 9);
+		str_left(6, 15, "UP/DOWN_CHANGE", 15);
+		str_left(6, 42, "RIGHT  NEXT", 11);
+		str_left(6, 54, "LEFT  CANCEL", 12);
+
+		oled_set_font(u8g2_font_helvB12_tn);
+		n = fmt_s(buf, now.minute, 2);
+		str_left(70, 26, buf, n);
 
 		// Часы мигают
 		static uint8_t blink = 0;
 		blink ^= 1;
 		if (blink) {
 			n = fmt_s(buf, BK.HoursBox, 2);
-			str_left(50, 26, buf, n);
+			str_left(40, 26, buf, n);
 		}
 	}
 	else if (BK.TimeSetState == 2) {
 		// Установка минут
-		str_left(6, 10, "SET MINUTES", 11);
-		str_left(6, 26, "UP/DOWN: change", 15);
-		str_left(6, 42, "Right: save", 11);
-		str_left(6, 54, "Left: back", 10);
+		oled_set_font(u8g2_font_helvB08_tr);
+		str_left(6, 3, "SET MINUTES", 11);
+		str_left(6, 15, "UP/DOWN  CHANGE", 15);
+		str_left(6, 42, "RIGHT  SAVE", 11);
+		str_left(6, 54, "LEFT  BACK", 10);
 
-		n = fmt_s(buf, BK.HoursBox, 2);
-		str_left(50, 26, buf, n);
-		str_left(72, 26, ":", 1);
+		oled_set_font(u8g2_font_helvB12_tn);
+		n = fmt_s(buf, now.hour, 2);
+		str_left(40, 26, buf, n);
+		str_left(62, 26, ".", 1);
 
 		static uint8_t blink = 0;
 		blink ^= 1;
 		if (blink) {
 			n = fmt_s(buf, BK.MinuteBox, 2);
-			str_left(80, 26, buf, n);
+			str_left(70, 26, buf, n);
 		}
 	}
 
@@ -694,7 +707,7 @@ void draw_tm1637_settings(void) {
 	if (!BK.ScreenChange) { oled_clear_buffer(); }
 	oled_set_font(u8g2_font_helvB08_tr);
 
-	str_left(12, 8, "TM1637 MODE:", 12);
+	str_left(12, 8, "TM1637  MODE", 12);
 
 	const char* names[] = {
 		"RPM", "EGT", "AFR", "INJ", "MAP", "SPEED", "CLOCK", "FUEL", "TEMP"
@@ -704,7 +717,7 @@ void draw_tm1637_settings(void) {
 
 	str_left(40, 30, names[idx], strlen(names[idx]));
 
-	str_left(6, 50, "UP/DOWN: select", 15);
+	str_left(6, 50, "UP  DOWN     SELECT", 19);
 	oled_send_buffer();
 }
 
@@ -763,20 +776,10 @@ void draw_menu_settings(void) {
 // Экран критической ошибки давления масла
 void draw_oil_alarm_screen(void) {
     oled_clear_buffer();
-    
-    // ---------------------------------------------------------
+
     // 1. БОЛЬШАЯ ПИКТОГРАММА (верхняя часть экрана)
-    // Если у тебя будет своя большая картинка (например, 100x30), 
-    // вставь её сюда:
 	oled_draw_xbmp(19, 16, OIL_bits, OIL_width, OIL_height);
 
-    // ---------------------------------------------------------
-    // 2. ПИКТОГРАММА "STOP" (нижняя часть экрана)
-    // Когда нарисуешь её в Paint и добавишь в pictograms.h, 
-    // просто раскомментируй и подгони координаты (x, y):
-    // oled_draw_xbmp(40, 48, MyStop_bits, MyStop_width, MyStop_height);
-    // ---------------------------------------------------------
-    
     oled_send_buffer();
 }
 
@@ -784,10 +787,7 @@ void draw_handbrake_alarm_screen(void) {
     oled_clear_buffer();
     
     // Вставь сюда свою пиктограмму ручника (нарисуй в Paint и сконвертируй)
-    // Например, если у тебя есть массив BRAKE_bits:
     oled_draw_xbmp(24, 1, P_bits, P_width, P_height);
 	
-
-    
     oled_send_buffer();
 }
