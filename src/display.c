@@ -585,7 +585,7 @@ void draw_time_set(void) {
 		// Точка мигает
 		static uint8_t blink = 0;
 		blink ^= 1;
-		if (blink) { str_left(62, 26, ".", 1);}
+		if (blink) { str_left(62, 26, ":", 1);}
 	}
 	else if (BK.TimeSetState == 1) {
 		// Установка часов
@@ -618,7 +618,7 @@ void draw_time_set(void) {
 		oled_set_font(u8g2_font_helvB12_tn);
 		n = fmt_s(buf, now.hour, 2);
 		str_left(40, 26, buf, n);
-		str_left(62, 26, ".", 1);
+		str_left(62, 26, ":", 1);
 
 		static uint8_t blink = 0;
 		blink ^= 1;
