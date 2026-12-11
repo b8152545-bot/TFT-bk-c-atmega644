@@ -449,52 +449,51 @@ void draw_fuel_tank_calibration(void) {
 	uint8_t n;
 
 	if (BK.FuelTankCalState == 0) {
-		// Приветствие
-		str_left(6, 10, "CALIBRATION TANK", 16);
-		str_left(6, 26, "UP TO START", 11);
-		str_left(6, 42, "LEFT TO EXIT", 12);
+		// Стартовый экран (надписи через равные интервалы)
+		str_left(7,  0, "CALIBRATION TANK", 16);
+		str_left(26, 28, "UP TO START", 11);
+		str_left(25, 56, "LEFT TO EXIT", 12);
 	}
 	else if (BK.FuelTankCalState >= 1 && BK.FuelTankCalState <= TANK_CAL_POINTS) {
 		// Шаг калибровки: 1 = 0 л, 41 = 40 л
 		uint16_t liters = BK.FuelTankCalState - 1;
 
-		// Заголовок
-		str_left(6, 2, "CALIBRATION TANK", 16);
+		// Строка 1 — заголовок (вплотную к верху экрана)
+		str_left(0, 0, "CALIBRATION TANK", 16);
 
-		// Литры крупно
+		// Строка 2 — литры + напряжение
 		n = fmt_s(buf, (int16_t)liters, 2);
-		str_left(6, 14, buf, n);
-		str_left(22, 14, "L", 1);
+		str_left(4, 11, buf, n);
+		str_left(20, 11, "L", 1);
 
-		// Напряжение
 		uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
 		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 		int16_t v_mv = (int16_t)(v * 1000.0f);
 		n = fmt_s(buf, v_mv, 4);
-		str_left(50, 14, "U=", 2);
-		str_left(66, 14, buf, n);
-		str_left(88, 14, "MV", 2);
+		str_left(48, 11, "U=", 2);
+		str_left(64, 11, buf, n);
+		str_left(92, 11, "MV", 2);
 
-		// Прогресс: STEP X OF 41
-		str_left(6, 26, "STEP", 4);
+		// Строка 3 — счётчик шага
+		str_left(4, 22, "STEP", 4);
 		n = fmt_s(buf, (int16_t)BK.FuelTankCalState, 2);
-		str_left(40, 26, buf, n);
-		str_left(56, 26, "OF 41", 5);
+		str_left(38, 22, buf, n);
+		str_left(56, 22, "OF 41", 5);
 
-		// Подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z; одна строка не влезает по ширине)
-		str_left(2, 36, "UP=SAVE DOWN=BACK", 17);
-		str_left(2, 44, "LEFT=EXIT", 9);
+		// Строки 4-5 — подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z)
+		str_left(0, 33, "UP=SAVE DOWN=BACK", 17);
+		str_left(0, 44, "LEFT=EXIT", 9);
 
-		// Прогресс-бар
-		oled_draw_frame(6, 52, 116, 8);
-		uint8_t fill = (uint8_t)((uint32_t)BK.FuelTankCalState * 112 / TANK_CAL_POINTS);
-		if (fill > 0) { oled_draw_box(8, 54, fill, 4, 0); }
+		// Прогресс-бар — во всю ширину, в самом низу, без отступа
+		oled_draw_frame(0, 56, 128, 8);
+		uint8_t fill = (uint8_t)((uint32_t)BK.FuelTankCalState * 124 / TANK_CAL_POINTS);
+		if (fill > 0) { oled_draw_box(2, 58, fill, 4, 0); }
 	}
 	else if (BK.FuelTankCalState > TANK_CAL_POINTS) {
-		// Финиш
-		str_left(9, 20, "CONGRATULATIONS", 15);
-		str_left(11, 36, "TANK CALIBRATED", 15);
-		str_left(12, 52, "UP OR DOWN EXIT", 15);
+		// Финиш (надписи через равные интервалы)
+		str_left(9,  0, "CONGRATULATIONS", 15);
+		str_left(11, 28, "TANK CALIBRATED", 15);
+		str_left(12, 56, "UP OR DOWN EXIT", 15);
 	}
 
 	oled_send_buffer();
@@ -511,43 +510,50 @@ void draw_oil_pressure_calibration(void) {
 	uint8_t n;
 
 	if (BK.OilPressureCalState == 0) {
-		str_left(4, 10, "PRESSURE SENSOR OIL", 19);
-		str_left(4, 26, "UP TO START", 11);
-		str_left(4, 42, "LEFT TO EXIT", 12);
+		// Стартовый экран (надписи через равные интервалы)
+		str_left(0,  0, "PRESSURE SENSOR OIL", 19);
+		str_left(26, 28, "UP TO START", 11);
+		str_left(25, 56, "LEFT TO EXIT", 12);
 	}
 	else if (BK.OilPressureCalState >= 1 && BK.OilPressureCalState <= OIL_CAL_POINTS) {
 		uint8_t pressure = BK.OilPressureCalState - 1;
 
-		str_left(4, 2, "PRESSURE SENSOR OIL", 19);
+		// Строка 1 — заголовок (вплотную к верху экрана)
+		str_left(0, 0, "PRESSURE SENSOR OIL", 19);
 
-		// Давление крупно
+		// Строка 2 — давление + напряжение
 		n = fmt_s(buf, pressure, 1);
-		str_left(6, 14, buf, n);
-		str_left(14, 14, "KGF CM2", 7);
+		str_left(4, 11, buf, n);
+		str_left(12, 11, "KGF CM2", 7);
 
-		// Напряжение
 		uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
 		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
 		int16_t v_mv = (int16_t)(v * 1000.0f);
 		n = fmt_s(buf, v_mv, 4);
-		str_left(56, 26, "U=", 2);
-		str_left(72, 26, buf, n);
-		str_left(96, 26, "MV", 2);
+		str_left(66, 11, "U=", 2);
+		str_left(82, 11, buf, n);
+		str_left(110, 11, "MV", 2);
 
-		// Прогресс: STEP X OF 7
-		str_left(6, 38, "STEP", 4);
+		// Строка 3 — счётчик шага
+		str_left(4, 22, "STEP", 4);
 		n = fmt_s(buf, (int16_t)BK.OilPressureCalState, 1);
-		str_left(40, 38, buf, n);
-		str_left(50, 38, "OF 7", 4);
+		str_left(38, 22, buf, n);
+		str_left(52, 22, "OF 7", 4);
 
-		// Подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z; одна строка не влезает по ширине)
-		str_left(2, 46, "UP=SAVE DOWN=BACK", 17);
-		str_left(2, 54, "LEFT=EXIT", 9);
+		// Строки 4-5 — подсказки (шрифт содержит только ЗАГЛАВНЫЕ A-Z)
+		str_left(0, 33, "UP=SAVE DOWN=BACK", 17);
+		str_left(0, 44, "LEFT=EXIT", 9);
+
+		// Прогресс-бар — во всю ширину, в самом низу, без отступа
+		oled_draw_frame(0, 56, 128, 8);
+		uint8_t fill = (uint8_t)((uint32_t)BK.OilPressureCalState * 124 / OIL_CAL_POINTS);
+		if (fill > 0) { oled_draw_box(2, 58, fill, 4, 0); }
 	}
 	else if (BK.OilPressureCalState > OIL_CAL_POINTS) {
-		str_left(9, 20, "CONGRATULATIONS", 15);
-		str_left(5, 36, "SENSOR CALIBRATED", 17);
-		str_left(12, 52, "UP OR DOWN EXIT", 15);
+		// Финиш (надписи через равные интервалы)
+		str_left(9,  0, "CONGRATULATIONS", 15);
+		str_left(5,  28, "SENSOR CALIBRATED", 17);
+		str_left(12, 56, "UP OR DOWN EXIT", 15);
 	}
 
 	oled_send_buffer();
