@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <avr/eeprom.h>
-#include <math.h>
 #include <avr/pgmspace.h>
+#include <avr/wdt.h>      // wdt_reset() в циклах записи EEPROM
 
 #include "sensors.h"
 #include "configuration.h"
@@ -10,71 +10,79 @@
 #include "functions.h" // для build_speed
 
 
-// Определения таблиц
-float VoltTank[TANK_CAL_POINTS];
-float VoltOil[OIL_CAL_POINTS];
+// Определения таблиц — СЫРЫЕ значения АЦП (0..1023), uint16_t.
+uint16_t ADC_Tank[TANK_CAL_POINTS];
+uint16_t ADC_Oil[OIL_CAL_POINTS];
 
 //---------------------------------------------------------
 // Дефолтные линейные таблицы — на случай чистого EEPROM.
 // Записываются один раз, потом пользователь калибрует вручную.
 //---------------------------------------------------------
 void sensors_init_defaults(void) {
+	// Линейные «заглушки» в сырых отсчётах АЦП — на случай пустого EEPROM.
 	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
-		VoltTank[i] = 0.1f * (float)i;   // 0.0 ... 4.0 В
+		ADC_Tank[i] = (uint16_t)((uint32_t)i * 827U / (TANK_CAL_POINTS - 1));   // 0 → 827
 	}
 	for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
-		VoltOil[i] = 0.7f * (float)i;    // 0.0 ... 4.2 В
+		ADC_Oil[i] = (uint16_t)((uint32_t)i * 868U / (OIL_CAL_POINTS - 1));     // 0 → 868
 	}
 }
 
 //---------------------------------------------------------
-// Интерполяция: по напряжению → литры / давление.
+// Целочисленная интерполяция: сырой АЦП -> значение в десятых долях.
+// Таблица — СЫРЫЕ значения АЦП (uint16_t), монотонная (возр. или убыв.).
+// Каждая точка таблицы = целый шаг (1 л / 1 кгс/см²), поэтому результат
+// возвращаем в десятых долях (например 415 = 41.5 л).
 // Защита от немонотонности и от нулевых дельт.
 //---------------------------------------------------------
-#include <math.h>
-
-#include <math.h>
-
-static float interp(const float* table, uint8_t points, float v, float step) {
+static uint16_t interp(const uint16_t* table, uint8_t points, uint16_t adc) {
 	uint8_t is_increasing = (table[points - 1] > table[0]);
 
-	// ЖЕСТКО ограничиваем входное напряжение рамками калибровки!
-	// Если скачок до 5В, мы всё равно считаем, что это table[0].
+	// Жёстко ограничиваем вход рамками калибровки!
 	if (is_increasing) {
-		if (v < table[0]) v = table[0];
-		if (v > table[points - 1]) v = table[points - 1];
+		if (adc < table[0])          { adc = table[0]; }
+		if (adc > table[points - 1]) { adc = table[points - 1]; }
 	} else {
-		if (v > table[0]) v = table[0];
-		if (v < table[points - 1]) v = table[points - 1];
+		if (adc > table[0])          { adc = table[0]; }
+		if (adc < table[points - 1]) { adc = table[points - 1]; }
 	}
 
 	for (uint8_t i = 1; i < points; i++) {
-		float dv = table[i] - table[i - 1];
-		if (fabs(dv) < 0.0001f) { continue; } 
+		int32_t dx = (int32_t)table[i] - (int32_t)table[i - 1];
+		if (dx == 0) { continue; }   // нулевая дельта — точку пропускаем
 
-		// ИСПОЛЬЗУЕМ >= и <=, чтобы не пропустить точные границы
-		if ((v >= table[i - 1] && v <= table[i]) || (v <= table[i - 1] && v >= table[i])) {
-			return (float)(i - 1) * step + (v - table[i - 1]) * step / dv;
+		int32_t x0 = (int32_t)table[i - 1];
+		int32_t x1 = (int32_t)table[i];
+		int32_t lo = (x0 < x1) ? x0 : x1;
+		int32_t hi = (x0 < x1) ? x1 : x0;
+
+		// Точные границы включаем (>= и <=).
+		if ((int32_t)adc >= lo && (int32_t)adc <= hi) {
+			// y = (i-1) + (adc - x0) / dx;  затем умножаем на 10 (десятые доли).
+			int32_t result = (int32_t)(i - 1) * 10 + ((int32_t)adc - x0) * 10 / dx;
+			if (result < 0) { result = 0; }
+			return (uint16_t)result;
 		}
 	}
-	return 0.0f;
+	return 0;
 }
 
-float sensors_get_fuel_liters(void) {
+uint16_t sensors_get_fuel_liters(void) {
     uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
-    float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-    float raw_fuel = 0.0f;
+    uint16_t raw_fuel;
 
-    // 1. Получаем "сырое" значение
-    if (v > 0.1f && v <= VoltTank[TANK_CAL_POINTS - 1]) {
-        raw_fuel = 41.0f;
+    // 1. Получаем "сырое" значение.
+    // Таблица бака убывающая (пустой бак — высокий АЦП, полный — низкий),
+    // поэтому ниже точки 40 л трактуем как полный бак (41 л).
+    if (adc >= FUEL_ADC_MIN && adc <= ADC_Tank[TANK_CAL_POINTS - 1]) {
+        raw_fuel = 410;              // 41.0 л
     } else {
-        raw_fuel = interp(VoltTank, TANK_CAL_POINTS, v, 1.0f);
+        raw_fuel = interp(ADC_Tank, TANK_CAL_POINTS, adc);
     }
 
-    // 2. МЕДИАННЫЙ ФИЛЬТР (Массив из 5 значений)
+    // 2. МЕДИАННЫЙ ФИЛЬТР (массив из 5 значений)
     #define FILTER_SIZE 5
-    static float fuel_buffer[FILTER_SIZE] = {0};
+    static uint16_t fuel_buffer[FILTER_SIZE] = {0};
     static uint8_t buf_index = 0;
     static uint8_t is_ready = 0;
 
@@ -90,7 +98,7 @@ float sensors_get_fuel_liters(void) {
     if (!is_ready) return raw_fuel;
 
     // Копируем массив для сортировки (чтобы не испортить оригинал)
-    float temp[FILTER_SIZE];
+    uint16_t temp[FILTER_SIZE];
     for (uint8_t i = 0; i < FILTER_SIZE; i++) {
         temp[i] = fuel_buffer[i];
     }
@@ -99,7 +107,7 @@ float sensors_get_fuel_liters(void) {
     for (uint8_t i = 0; i < FILTER_SIZE - 1; i++) {
         for (uint8_t j = 0; j < FILTER_SIZE - i - 1; j++) {
             if (temp[j] > temp[j + 1]) {
-                float swap = temp[j];
+                uint16_t swap = temp[j];
                 temp[j] = temp[j + 1];
                 temp[j + 1] = swap;
             }
@@ -110,36 +118,51 @@ float sensors_get_fuel_liters(void) {
     return temp[FILTER_SIZE / 2]; 
 }
 
-float sensors_get_oil_pressure(void) {
+uint16_t sensors_get_oil_pressure(void) {
 	uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
-	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-	float current_oil = interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
+	uint16_t current_oil = interp(ADC_Oil, OIL_CAL_POINTS, adc);
     
-    static float last_valid_fuel = 0.0f;
+    static uint16_t smoothed = 0;
+    static uint8_t  oil_ready = 0;
     
  
-    // Плавное сглаживание (чтобы цифры не дёргались)
-    // 0.8 — старые данные, 0.2 — новые. Чем больше 0.2, тем быстрее реакция.
-    last_valid_fuel = (last_valid_fuel * 0.8f) + (current_oil * 0.2f);
+    // Первое значение берём как есть (без "разгона" от нуля).
+    if (!oil_ready) { smoothed = current_oil; oil_ready = 1; return smoothed; }
+
+    int32_t d = (int32_t)current_oil - (int32_t)smoothed;
+
+#if (OIL_FILTER_SNAP > 0)
+    // Резкий скачок (газ/сброс) — откликаемся мгновенно, без задержки.
+    if (d >= OIL_FILTER_SNAP || d <= -OIL_FILTER_SNAP) { smoothed = current_oil; return smoothed; }
+#endif
+
+    // Иначе — быстрый рост (K_UP) и мягкий спад (K_DOWN), с округлением.
+    int32_t ad = (d >= 0) ? d : -d;
+    int32_t k  = (d >= 0) ? OIL_FILTER_K_UP : OIL_FILTER_K_DOWN;
+    if (k < 1) { k = 1; }
+    int32_t step = (ad + k / 2) / k;
+    smoothed = (uint16_t)((d >= 0) ? ((int32_t)smoothed + step)
+                                   : ((int32_t)smoothed - step));
 
 
-	return interp(VoltOil, OIL_CAL_POINTS, v, 1.0f);
+	return smoothed;
 }
 
 //---------------------------------------------------------
-// Сохранение калибровок в EEPROM (адреса — как в оригинале)
+// Сохранение калибровок в EEPROM (адреса — из configuration.h)
 //---------------------------------------------------------
 void sensors_save_tank(void) {
 	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
-		eeprom_update_float((float*)(25 + i * 4), VoltTank[i]);
+		eeprom_update_word((uint16_t*)(uintptr_t)(EEPROM_TANK_ADDR + i * sizeof(uint16_t)), ADC_Tank[i]);
+		wdt_reset();
 	}
 }
 
 // Восстановить тарировку бака из EEPROM (нужно при отмене калибровки,
-// т.к. калибровка пишет прямо в рабочую таблицу VoltTank[]).
+// т.к. калибровка пишет прямо в рабочую таблицу ADC_Tank[]).
 void sensors_load_tank(void) {
 	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
-		VoltTank[i] = eeprom_read_float((float*)(25 + i * 4));
+		ADC_Tank[i] = eeprom_read_word((const uint16_t*)(uintptr_t)(EEPROM_TANK_ADDR + i * sizeof(uint16_t)));
 	}
 }
 
@@ -148,52 +171,50 @@ void sensors_load_tank(void) {
     //=========================================================
 	//======== ЗАПИСЬ В EEPROM ================================
 	//=========================================================
-	#define TANK_CAL_POINTS  41
-	#define TANK_EEPROM_ADDR 25
 
-	// Тарировочная таблица датчика топлива (в милливольтах)
-	const float TankCalibration[TANK_CAL_POINTS] PROGMEM = {
-		3688.0f,  //  0 л
-		3644.0f,  //  1 л
-		3606.0f,  //  2 л
-		3504.0f,  //  3 л
-		3446.0f,  //  4 л
-		3393.0f,  //  5 л
-		3342.0f,  //  6 л
-		3324.0f,  //  7 л
-		3276.0f,  //  8 л
-		3212.0f,  //  9 л
-		3138.0f,  // 10 л
-		3072.0f,  // 11 л
-		3031.0f,  // 12 л
-		3020.0f,  // 13 л
-		2981.0f,  // 14 л
-		2927.0f,  // 15 л
-		2862.0f,  // 16 л
-		2810.0f,  // 17 л
-		2791.0f,  // 18 л
-		2735.0f,  // 19 л
-		2668.0f,  // 20 л
-		2598.0f,  // 21 л
-		2519.0f,  // 22 л
-		2441.0f,  // 23 л
-		2383.0f,  // 24 л
-		2320.0f,  // 25 л
-		2257.0f,  // 26 л
-		2189.0f,  // 27 л
-		2117.0f,  // 28 л
-		2039.0f,  // 29 л
-		1962.0f,  // 30 л
-		1880.0f,  // 31 л
-		1793.0f,  // 32 л
-		1706.0f,  // 33 л
-		1604.0f,  // 34 л
-		1508.0f,  // 35 л
-		1401.0f,  // 36 л
-		1300.0f,  // 37 л
-		1184.0f,  // 38 л
-		1063.0f,  // 39 л
-		821.0f    // 40 л
+	// Тарировочная таблица датчика топлива (сырой АЦП, 0..1023).
+	const uint16_t TankCalibration[TANK_CAL_POINTS] PROGMEM = {
+		762,  //  0 л
+		753,  //  1 л
+		745,  //  2 л
+		724,  //  3 л
+		712,  //  4 л
+		701,  //  5 л
+		691,  //  6 л
+		687,  //  7 л
+		677,  //  8 л
+		664,  //  9 л
+		649,  // 10 л
+		635,  // 11 л
+		627,  // 12 л
+		624,  // 13 л
+		616,  // 14 л
+		605,  // 15 л
+		592,  // 16 л
+		581,  // 17 л
+		577,  // 18 л
+		565,  // 19 л
+		551,  // 20 л
+		537,  // 21 л
+		521,  // 22 л
+		504,  // 23 л
+		492,  // 24 л
+		479,  // 25 л
+		466,  // 26 л
+		452,  // 27 л
+		437,  // 28 л
+		421,  // 29 л
+		405,  // 30 л
+		388,  // 31 л
+		370,  // 32 л
+		352,  // 33 л
+		331,  // 34 л
+		311,  // 35 л
+		289,  // 36 л
+		268,  // 37 л
+		244,  // 38 л
+		219,  // 39 л
+		169   // 40 л
 	};
 
 	//---------------------------------------------------------
@@ -203,19 +224,17 @@ void sensors_load_tank(void) {
 	{
 		for (uint8_t i = 0; i < TANK_CAL_POINTS; i++)
 		{
-			float value_mv = pgm_read_float(&TankCalibration[i]);
-			
-			// ДЕЛИМ НА 1000, чтобы получить Вольты!
-			float value_v = value_mv / 1000.0f;
+			uint16_t value = pgm_read_word(&TankCalibration[i]);
 
 			// Обновляем оперативную копию (чтобы сразу заработало без перезагрузки)
-			VoltTank[i] = value_v;
+			ADC_Tank[i] = value;
 
-			// Записываем в EEPROM
-			eeprom_update_float(
-				(float*)(uintptr_t)(TANK_EEPROM_ADDR + i * sizeof(float)),
-				value_v
+			// Записываем в EEPROM (2 байта на точку)
+			eeprom_update_word(
+				(uint16_t*)(uintptr_t)(EEPROM_TANK_ADDR + i * sizeof(uint16_t)),
+				value
 			);
+			wdt_reset();
 		}
 	}
 
@@ -224,14 +243,15 @@ void sensors_load_tank(void) {
 
 void sensors_save_oil(void) {
 	for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
-		eeprom_update_float((float*)(189 + i * 4), VoltOil[i]);
+		eeprom_update_word((uint16_t*)(uintptr_t)(EEPROM_OIL_ADDR + i * sizeof(uint16_t)), ADC_Oil[i]);
+		wdt_reset();
 	}
 }
 
 // Восстановить тарировку масла из EEPROM (отмена калибровки).
 void sensors_load_oil(void) {
 	for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
-		VoltOil[i] = eeprom_read_float((float*)(189 + i * 4));
+		ADC_Oil[i] = eeprom_read_word((const uint16_t*)(uintptr_t)(EEPROM_OIL_ADDR + i * sizeof(uint16_t)));
 	}
 }
 
@@ -240,18 +260,17 @@ void sensors_load_oil(void) {
     //=========================================================
 	//======== ЗАПИСЬ В EEPROM ================================
 	//=========================================================
-	#define OIL_CAL_POINTS_LOCAL  7
-	#define OIL_EEPROM_ADDR       189
 
-	// Тарировочная таблица датчика масла (в милливольтах)
-	const float OilCalibration[OIL_CAL_POINTS_LOCAL] PROGMEM = {
-		4012.0f,  //  0 кгс/см²
-		3944.0f,  //  1 кгс/см²
-		3833.0f,  //  2 кгс/см²
-		3688.0f,  //  3 кгс/см²
-		3407.0f,  //  4 кгс/см²
-		3248.0f,  //  5 кгс/см²
-		3064.0f   //  6 кгс/см²
+	// Тарировочная таблица датчика масла (сырой АЦП, 0..1023).
+	// Значения сняты на авто (0...6 кгс/см²).
+	const uint16_t OilCalibration[OIL_CAL_POINTS] PROGMEM = {
+		687,  //  0 кгс/см²
+		670,  //  1 кгс/см²
+		633,  //  2 кгс/см²
+		586,  //  3 кгс/см²
+		510,  //  4 кгс/см²
+		451,  //  5 кгс/см²
+		413   //  6 кгс/см²
 	};
 
 	//---------------------------------------------------------
@@ -259,21 +278,19 @@ void sensors_load_oil(void) {
 	//---------------------------------------------------------
 	void array_save_oil(void)
 	{
-		for (uint8_t i = 0; i < OIL_CAL_POINTS_LOCAL; i++)
+		for (uint8_t i = 0; i < OIL_CAL_POINTS; i++)
 		{
-			float value_mv = pgm_read_float(&OilCalibration[i]);
-			
-			// ДЕЛИМ НА 1000, чтобы получить Вольты!
-			float value_v = value_mv / 1000.0f;
+			uint16_t value = pgm_read_word(&OilCalibration[i]);
 
 			// Обновляем оперативную копию
-			VoltOil[i] = value_v;
+			ADC_Oil[i] = value;
 
-			// Записываем в EEPROM
-			eeprom_update_float(
-				(float*)(uintptr_t)(OIL_EEPROM_ADDR + i * sizeof(float)),
-				value_v
+			// Записываем в EEPROM (2 байта на точку)
+			eeprom_update_word(
+				(uint16_t*)(uintptr_t)(EEPROM_OIL_ADDR + i * sizeof(uint16_t)),
+				value
 			);
+			wdt_reset();
 		}
 	}
 

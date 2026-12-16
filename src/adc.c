@@ -4,6 +4,26 @@
 
 #include "adc.h"
 
+// Сколько «холостых» преобразований выполнять после смены канала MUX.
+// Перекрёстные наводки между соседними каналами (напр. PA6 фоторезистор →
+// PA7 давление масла) возникают из-за ёмкости выборки-хранения (S/H ~14 пФ),
+// которая после переключения мультиплексора ещё «помнит» напряжение
+// предыдущего канала. Одного замера хватает для низкоомных источников;
+// для высокоомных (фоторезистор) лучше выбросить два.
+#define ADC_FLUSH_SAMPLES   2
+
+// Ожидание окончания преобразования ADC с таймаутом.
+// Без таймаута while (ADCSRA & (1<<ADSC)) висит вечно, если ADC-клок
+// не идёт (неверные фьюзы / нет AVCC / REFS) — теперь возвращаем управление.
+// 1 — ок, 0 — таймаут.
+static uint8_t adc_wait_done(void) {
+	uint16_t timeout = 20000U;
+	while (ADCSRA & (1 << ADSC)) {
+		if (--timeout == 0) { return 0; }
+	}
+	return 1;
+}
+
 void adc_init(void) {
 	// REFS1:REFS0 = 01 → AVCC с внешним конденсатором на AREF
 	ADMUX  = (1 << REFS0);
@@ -12,19 +32,22 @@ void adc_init(void) {
 
 	// Один «холостой» замер, чтобы ADC стабилизировался
 	ADCSRA |= (1 << ADSC);
-	while (ADCSRA & (1 << ADSC)) { }
+	(void)adc_wait_done();
 }
 
 uint16_t read_ADC(uint8_t channel) {
 	// Смена канала (5-битный MUX, single-ended каналы 0..7)
 	ADMUX  = (1 << REFS0) | (channel & 0x07);
 
-	// Холостое преобразование после смены канала
-	ADCSRA |= (1 << ADSC);
-	while (ADCSRA & (1 << ADSC)) { }
+	// Холостые преобразования после смены канала — выбрасываем мусор
+	// от ёмкости S/H предыдущего канала (см. ADC_FLUSH_SAMPLES).
+	for (uint8_t i = 0; i < ADC_FLUSH_SAMPLES; i++) {
+		ADCSRA |= (1 << ADSC);
+		(void)adc_wait_done();
+	}
 
 	ADCSRA |= (1 << ADSC);
-	while (ADCSRA & (1 << ADSC)) { }
+	(void)adc_wait_done();
 	return ADC;
 }
 
@@ -54,13 +77,16 @@ uint16_t read_ADC_avg(uint8_t channel) {
     // Настраиваем канал
     ADMUX = (1 << REFS0) | (channel & 0x07);
 
-    // Холостое преобразование: первый замер после смены канала MUX — мусор от прошлого канала
-    ADCSRA |= (1 << ADSC);
-    while (ADCSRA & (1 << ADSC)) { }
+    // Холостые преобразования: первые замеры после смены канала MUX —
+    // мусор от ёмкости S/H предыдущего канала (перекрёстные наводки).
+    for (uint8_t i = 0; i < ADC_FLUSH_SAMPLES; i++) {
+        ADCSRA |= (1 << ADSC);
+        (void)adc_wait_done();
+    }
 
     for (uint8_t i = 0; i < ADC_SAMPLES; i++) {
         ADCSRA |= (1 << ADSC);
-        while (ADCSRA & (1 << ADSC)) { }
+        if (!adc_wait_done()) break;   // таймаут — не висим
         sum += ADC;
     }
     

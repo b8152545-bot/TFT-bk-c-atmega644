@@ -47,18 +47,18 @@ void read_eeprom() {
 		BK.FuelConsumptionRatio = 100;
 	}
 
-		// ---- Калибровка бака ----
+		// ---- Калибровка бака (сырой АЦП, uint16_t) ----
 	uint8_t tank_zero = 1;
 	for (uint8_t i = 0; i < TANK_CAL_POINTS; i++) {
-		eeprom_read_block(&VoltTank[i], (const void*)(25 + i * 4), sizeof(float));
-		if (VoltTank[i] > 0.01f) { tank_zero = 0; }
+		eeprom_read_block(&ADC_Tank[i], (const void*)(EEPROM_TANK_ADDR + i * sizeof(uint16_t)), sizeof(uint16_t));
+		if (ADC_Tank[i] > 0 && ADC_Tank[i] <= 1023) { tank_zero = 0; }
 	}
 
-	// ---- Калибровка масла ----
+	// ---- Калибровка масла (сырой АЦП, uint16_t) ----
 	uint8_t oil_zero = 1;
 	for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
-		eeprom_read_block(&VoltOil[i], (const void*)(189 + i * 4), sizeof(float));
-		if (VoltOil[i] > 0.01f) { oil_zero = 0; }
+		eeprom_read_block(&ADC_Oil[i], (const void*)(EEPROM_OIL_ADDR + i * sizeof(uint16_t)), sizeof(uint16_t));
+		if (ADC_Oil[i] > 0 && ADC_Oil[i] <= 1023) { oil_zero = 0; }
 	}
 
 	// Если EEPROM был пуст — ставим линейный дефолт и записываем
@@ -70,21 +70,21 @@ void read_eeprom() {
 		// масло инициализируется в sensors_init_defaults — но нужно, если бак не был пуст
 		// поэтому забиваем масло тоже:
 		for (uint8_t i = 0; i < OIL_CAL_POINTS; i++) {
-			VoltOil[i] = 0.7f * (float)i;
+			ADC_Oil[i] = (uint16_t)((uint32_t)i * 868U / (OIL_CAL_POINTS - 1));
 		}
 		sensors_save_oil();
 	}
-		BK.SPEED_CHIME_LIMIT = eeprom_read_byte((const uint8_t*)217);
+		BK.SPEED_CHIME_LIMIT = eeprom_read_byte((const uint8_t*)EEPROM_SPEED_LIMIT_ADDR);
 	// Если EEPROM пуст (0xFF) или мусор — ставим 80 по умолчанию
 	if (BK.SPEED_CHIME_LIMIT == 0xFF || BK.SPEED_CHIME_LIMIT < 10) {
 		BK.SPEED_CHIME_LIMIT = 80;
 	}
-		BK.TM1637DataType = eeprom_read_byte((const uint8_t*)218);
+		BK.TM1637DataType = eeprom_read_byte((const uint8_t*)EEPROM_TM1637_TYPE_ADDR);
 	if (BK.TM1637DataType > 8) {       // 0xFF (чистый EEPROM) или мусор
 		BK.TM1637DataType = 0;
 	}
 
-	BK.OilChangeHours = eeprom_read_dword((uint32_t*)219);   // моточасы масла (219-222), в секундах
+	BK.OilChangeHours = eeprom_read_dword((uint32_t*)EEPROM_OIL_CHANGE_ADDR);   // моточасы масла (123-126), в секундах
 
 	// Защита от мусора/старых данных (было uint16 → стало uint32).
 	// Больше ~100000 часов — очевидно битое значение, обнуляем.
@@ -151,7 +151,7 @@ void update_eeprom(uint8_t OverWrite) {
 
 	// Коэффициент коррекции расхода топлива
 	eeprom_write_byte((uint8_t*) 24, BK.FuelConsumptionRatio);
-	eeprom_update_byte((uint8_t*)217, BK.SPEED_CHIME_LIMIT);
-	eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
-	eeprom_update_dword((uint32_t*)219, BK.OilChangeHours); // моточасы масла 219-222
+	eeprom_update_byte((uint8_t*)EEPROM_SPEED_LIMIT_ADDR, BK.SPEED_CHIME_LIMIT);
+	eeprom_update_byte((uint8_t*)EEPROM_TM1637_TYPE_ADDR, BK.TM1637DataType);
+	eeprom_update_dword((uint32_t*)EEPROM_OIL_CHANGE_ADDR, BK.OilChangeHours); // моточасы масла 123-126
 }

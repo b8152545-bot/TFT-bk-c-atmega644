@@ -18,7 +18,6 @@
 #include "tm1637.h"
 #include "timers.h"
 
-//#define LCD_BRIGHT_MIN 30	// Минимальная яркость
 
 // ---- Параметры звука критической аварии (в миллисекундах) ----
 // Паттерн: пищим ALARM_BEEP_ON_MS, затем молчим ALARM_BEEP_OFF_MS.
@@ -165,15 +164,15 @@ static uint8_t  ChimeState   = 0;   // 0 = idle, 1 = beep ON, 2 = beep OFF
 
 void speed_chime(void) {
 	#ifdef INT_HAND_BRAKE
-		float spd = build_speed(29);
+		uint16_t spd = build_speed(29);   // десятые доли км/ч
 
 		// Триггер: ручник + движение ЛИБО превышение лимита скорости
 		uint8_t trigger = 0;
 
-		if (PIN_READ(INT_HAND_BRAKE) && spd > 3.0f) {
+		if (PIN_READ(INT_HAND_BRAKE) && spd > 30) {              // > 3.0 км/ч
 			trigger = 1;
 		}
-		if (BK.SPEED_CHIME_LIMIT > 0 && spd > (float)BK.SPEED_CHIME_LIMIT) {
+		if (BK.SPEED_CHIME_LIMIT > 0 && spd > (uint16_t)BK.SPEED_CHIME_LIMIT * 10) {
 			trigger = 1;
 		}
 

@@ -66,6 +66,24 @@ static void timers_loop();
 
 #ifdef DEBUG_MODE
 	static void debug_mode();
+	static void debug_pwm_panel_test(uint16_t dt);
+
+	// =====================================================================
+	//  ТЕСТ: ШИМ подсветки приборной панели (PD5 / OC1A).
+	//  Каждые PWM_TEST_PERIOD_MS переключает OCR1A между A и B.
+	//  Нужен, чтобы проверить драйвер подсветки (сейчас NPN, пробуем PNP «по плюсу»).
+	//
+	//  Timer1 = Fast PWM 8-bit, неинвертированный (COM1A1), OCR1A = 0..255:
+	//      0   → 0 %   (выход OC1A почти всегда LOW)
+	//      255 → 100 % (выход OC1A почти всегда HIGH)
+	//  Что ярче — зависит от драйвера:
+	//      NPN (как сейчас):      255 = ВЫКЛ,  0 = максимум;
+	//      PNP («по плюсу»):      255 = максимум, 0 = ВЫКЛ.
+	//  Если направление не то — просто поменяй местами PWM_TEST_LEVEL_A/B.
+	// =====================================================================
+	#define PWM_TEST_PERIOD_MS   1000   // период смены уровня, мс
+	#define PWM_TEST_LEVEL_A     0     // OCR1A (0..255)
+	#define PWM_TEST_LEVEL_B     255   // OCR1A (0..255)
 #endif
 
 int main() {
@@ -78,7 +96,14 @@ int main() {
 
 // Инициализация при включении 
 static void setup() {
-	//wdt_enable(WDTO_500MS);
+	// Включаем сторожевой таймер (WDT) сразу: если прошивка где-то «встанет»,
+	// плата сама перезагрузится, а не зависнет намертво.
+	// Время 2 с выбрано с запасом: самая долгая операция на старте —
+	// запись дефолтных таблиц в EEPROM (~0.7 с). Все длинные циклы
+	// (заливка TFT, ожидание данных SECU, запись EEPROM) вызывают wdt_reset().
+	MCUSR = 0;                 // сбросить флаги причины ресета
+	wdt_enable(WDTO_2S);
+	wdt_reset();
 	cli();
 
 	MCUCR |= (1 << JTD);
@@ -177,6 +202,7 @@ static void setup() {
 		// ATmega644 имеет 2 КБ EEPROM (индексы от 0 до 2047, то есть E2END)
 		for (uint16_t i = 0; i <= E2END; i++) {
 			eeprom_update_byte((uint8_t*)i, 0);
+			if ((i & 0x1F) == 0) wdt_reset();   // питаем WDT: запись 2КБ долгая
 		}
 	#endif
 	
@@ -193,6 +219,7 @@ static void setup() {
 		
 		// Мигаем бузером, сигнализируя об успешной записи
 		while (1) {
+			wdt_reset();
 			_delay_ms(100);
 			buzzer_set_freq(0);
 			_delay_ms(100);
@@ -202,6 +229,8 @@ static void setup() {
 
 	read_eeprom();
 	power_on();
+
+
 }
 
 static void power_on() {
@@ -259,7 +288,6 @@ static void loop() {
     #endif
 
     // === ПРОВЕРКА ПОТЕРИ СВЯЗИ С SECU (3 секунды) ===
-    // === ПРОВЕРКА ПОТЕРИ СВЯЗИ С SECU ===
 	if (DataLossTimer >= 3000 && !NoSignalScreenShown) {
 
 		NoSignalScreenShown = 1;
@@ -268,17 +296,6 @@ static void loop() {
 		LCDTimer = 0;
 
 		draw_lcd_no_signal();
-	}
-
-	// Если связи нет — блокируем отрисовку экранов с данными
-	if (DataLossTimer >= 3000) {
-
-		if (BtnActionTimer >= 30) {
-			BtnActionTimer = 0;
-			buttons_clear();
-		}
-
-		return;
 	}
 
     // Если связи нет — не даем рисовать экраны с данными, только кнопки
@@ -326,6 +343,7 @@ static void loop() {
     // 3. ОСНОВНАЯ ОТРИСОВКА — 3 Гц (333 мс)
     // ==========================================================
     if (DataStatus == 2) {
+
         check_ce_errors();
         BK.DistRide = build_distance(31);
 
@@ -408,7 +426,7 @@ static void timers_loop() {
 		// === ЗАЩИТА РУЧНИКА ОТ ДРЕБЕЗГА ===
 		static uint16_t HandbrakeTimer = 0;
 		
-		if (PIN_READ(INT_HAND_BRAKE) && build_speed(29) > 3.0f) {
+		if (PIN_READ(INT_HAND_BRAKE) && build_speed(29) > 30) {   // > 3.0 км/ч
 			if (HandbrakeTimer < 3000) {
 				HandbrakeTimer += TimerAdd; // Накапливаем время
 			}
@@ -471,6 +489,12 @@ static void timers_loop() {
 		} else {
 			ChimeTimer = 0;
 		}
+	#endif
+
+	#ifdef DEBUG_MODE
+		// === ТЕСТ: ШИМ подсветки приборки (PD5 / OC1A) ===
+		// Ведём OCR1A вручную (автояркость глушится внутри функции).
+		debug_pwm_panel_test(TimerAdd);
 	#endif
 
 	// Автояркость — раз в 150 мс
@@ -559,6 +583,35 @@ static void timers_loop() {
 
 		//BK.FuelDay = 14400;
 		//BK.FuelAll = 2104000;
+	}
+
+	// Тест ШИМ подсветки приборной панели (PD5 / OC1A).
+	// Ведём OCR1A вручную и блокируем автояркость (BrightManualTimer),
+	// иначе lcd_auto_bright() → apply_brightness() перезапишет OCR1A.
+	// Побочный эффект: пока идёт тест, автояркость заморожена (и TFT тоже).
+	static void debug_pwm_panel_test(uint16_t dt) {
+		static uint16_t pwm_timer  = 0;
+		static uint8_t  pwm_inited = 0;
+		static uint8_t  pwm_high   = 0;
+
+		// Блокируем автояркость (каждый вызов продлевает «ручной» режим)
+		BK.BrightManualTimer = 5000;
+
+		if (!pwm_inited) {
+			pwm_inited = 1;
+			pwm_high   = 0;
+			pwm_timer  = 0;
+			OCR1A = PWM_TEST_LEVEL_A;
+			return;
+		}
+		if (dt == 0) { return; }
+
+		pwm_timer += dt;
+		if (pwm_timer >= PWM_TEST_PERIOD_MS) {
+			pwm_timer -= PWM_TEST_PERIOD_MS;
+			pwm_high ^= 1;
+			OCR1A = pwm_high ? PWM_TEST_LEVEL_B : PWM_TEST_LEVEL_A;
+		}
 	}
 
 #endif

@@ -1,0 +1,10 @@
+$(start_block_header)
+#include <stdint.h>
+#include <avr/pgmspace.h>
+$(end_block_header)
+/* Пиктограмма-слово. Формат как у существующих: построчно, bit0 = левый пиксель.
+   В pictograms.h добавь:  #define $(doc_name_ws)_width  88
+                           #define $(doc_name_ws)_height 12  */
+const unsigned char $(doc_name_ws)_bits[] PROGMEM = {
+$(out_image_data)
+};

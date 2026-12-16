@@ -21,13 +21,14 @@
 #include "macros.h"
 #include "pinout.h"
 #include "timers.h"
+#include "i2c.h"
 
 extern volatile uint8_t MainTimer; // Основной счетчики времени из main.
 
 // Экран приветствия
 void draw_init() {
-    #define STEP_DELAY_LCD     25   // мс30
-    #define STEP_DELAY_TM1637  50   // мс105
+    #define STEP_DELAY_LCD     30   // мс30
+    #define STEP_DELAY_TM1637  80   // мс105
 
 	tm1637_clear();
     // 1. Сначала гасим подсветку перед любой отрисовкой
@@ -65,6 +66,10 @@ void draw_init() {
     uint8_t j = 0;
 
     // 5. Цикл анимации
+    // spin_guard — страховка: если 1мс-тик (MainTimer) по какой-то причине
+    // не идёт, условие выхода (j >= 42) никогда не выполнится и получим
+    // вечный цикл. Считаем итерации подряд без тика и принудительно выходим.
+    uint32_t spin_guard = 0;
     while (1) {
         wdt_reset();
 
@@ -73,6 +78,10 @@ void draw_init() {
             elapsed = MainTimer;
             MainTimer = 0;
         sei();
+
+        if (elapsed) { spin_guard = 0; }
+        else if (spin_guard < 400000UL) { spin_guard++; }
+        if (spin_guard >= 400000UL) { break; }   // таймер мёртв — не висим
 
         InitLCDTimer += elapsed;
         #ifdef TM1637_ENABLE
@@ -108,22 +117,25 @@ void draw_init() {
                 tm1637_set_segments(Data);
                 i++;
                 if (i >= 9) { State = 1; i = 0; }
-            } else if (State == 1) {
-                Data[i] = 0x00;
-                Data[3] |= (1 << (i + 1));
-                tm1637_set_segments(Data);
-                i++;
-                if (i >= 3) { State = 2; i = 0; } // сбросили i
-            } else if (State == 2) {
-                Data[3] |= (1 << (i + 1));
-                tm1637_set_segments(Data);
-                State = 4;             // Переходим в режим отладки
-            } else if (State == 3) {
-                // ВЫВОДИМ ЯРКОСТЬ НА TM1637
-				//tm1637_show_number(BK.BrightLCD[2], 0);
-                State = 4; // Останавливаем, чтобы не спамить в шину каждые 30 мс
-            }
-
+		    } else if (State == 1) {
+				if (i == 0) {
+					// Первый кадр: оставляем только сегмент A во всех разрядах
+					for (uint8_t k = 0; k < 4; k++) {
+						Data[k] = 0x01;
+					}
+				} else {
+					// Последовательно гасим A:
+					// тысячный, сотый, десятый и последний разряды
+					Data[i - 1] = 0x00;
+				}
+				tm1637_set_segments(Data);
+				i++;
+				// После погасания последнего разряда завершаем анимацию
+				if (i > 4) {
+					State = 2;
+					i = 0;
+				}
+			} 
         }
         #endif
     }
@@ -199,8 +211,10 @@ void draw_lcd_main() {
 
     
 	#ifdef DEBUG_MODE
+		//draw_fuel_tank_level(86, 0);
 		draw_debag_fuel (86, 0);	// отладка АЦП + литр
 		draw_debag_oil (86, 44);
+		//draw_oil_pressure(86, 44);   // давления масла
 	#else
 		draw_fuel_tank_level(86, 0); // топливный бак
 		draw_oil_pressure(86, 44);   // давления масла
@@ -252,23 +266,23 @@ void lcd_acceleration(void) {
 	static uint16_t A30         = 0;
 	static uint16_t A60         = 0;
 	static uint16_t A100        = 0;
-	static float    PrevSpeed   = 0.0f;
+	static uint16_t PrevSpeed   = 0;
 
-	float Speed = build_speed(29);
+	uint16_t Speed = build_speed(29);   // десятые доли км/ч
 
 	if (Mode == 0) {
 		// Скорость 0 → замер 0-100, скорость >0 → замер 60-100
-		if (Speed > 0.5f) { StartSpeed = 60; } else { StartSpeed = 0; }
+		if (Speed > 5) { StartSpeed = 60; } else { StartSpeed = 0; }   // > 0.5 км/ч
 		Timer = 0;
 		Mode = 1;
 	}
 
 	if (Mode == 1) {
 		// Ждём начала движения
-		if (StartSpeed == 0 && Speed < 1.0f && PrevSpeed >= 1.0f) {
+		if (StartSpeed == 0 && Speed < 10 && PrevSpeed >= 10) {        // < 1.0 км/ч
 			// Были в движении → сброс на 0
 			Timer = 0;
-		} else if (Speed > StartSpeed + 1.0f) {
+		} else if (Speed > (uint16_t)(StartSpeed + 1) * 10) {
 			Mode = (StartSpeed == 60) ? 12 : 2;
 			Timer = 0;
 			A30 = A60 = A100 = 0;
@@ -276,16 +290,16 @@ void lcd_acceleration(void) {
 	}
 
 	if (Mode == 2) {
-		if (Speed >= 30.0f && PrevSpeed < 30.0f) { A30 = Timer; }
-		if (Speed >= 60.0f && PrevSpeed < 60.0f) { A60 = Timer; }
-		if (Speed >= 100.0f && PrevSpeed < 100.0f) {
+		if (Speed >= 300 && PrevSpeed < 300) { A30 = Timer; }
+		if (Speed >= 600 && PrevSpeed < 600) { A60 = Timer; }
+		if (Speed >= 1000 && PrevSpeed < 1000) {
 			A100 = Timer;
 			Mode = 3;
 		}
 	}
 
 	if (Mode == 12) {
-		if (Speed >= 100.0f && PrevSpeed < 100.0f) {
+		if (Speed >= 1000 && PrevSpeed < 1000) {
 			A100 = Timer;
 			Mode = 3;
 		}
@@ -461,18 +475,15 @@ void draw_fuel_tank_calibration(void) {
 		// Строка 1 — заголовок (вплотную к верху экрана)
 		str_left(0, 0, "CALIBRATION TANK", 16);
 
-		// Строка 2 — литры + напряжение
+		// Строка 2 — литры + сырой АЦП
 		n = fmt_s(buf, (int16_t)liters, 2);
 		str_left(4, 11, buf, n);
 		str_left(20, 11, "L", 1);
 
 		uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
-		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-		int16_t v_mv = (int16_t)(v * 1000.0f);
-		n = fmt_s(buf, v_mv, 4);
-		str_left(48, 11, "U=", 2);
-		str_left(64, 11, buf, n);
-		str_left(92, 11, "MV", 2);
+		n = fmt_s(buf, (int16_t)adc, 4);
+		str_left(56, 11, "ADC", 3);
+		str_left(88, 11, buf, n);
 
 		// Строка 3 — счётчик шага
 		str_left(4, 22, "STEP", 4);
@@ -521,18 +532,15 @@ void draw_oil_pressure_calibration(void) {
 		// Строка 1 — заголовок (вплотную к верху экрана)
 		str_left(0, 0, "PRESSURE SENSOR OIL", 19);
 
-		// Строка 2 — давление + напряжение
+		// Строка 2 — давление + сырой АЦП
 		n = fmt_s(buf, pressure, 1);
 		str_left(4, 11, buf, n);
 		str_left(12, 11, "KGF CM2", 7);
 
 		uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
-		float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-		int16_t v_mv = (int16_t)(v * 1000.0f);
-		n = fmt_s(buf, v_mv, 4);
-		str_left(66, 11, "U=", 2);
-		str_left(82, 11, buf, n);
-		str_left(110, 11, "MV", 2);
+		n = fmt_s(buf, (int16_t)adc, 4);
+		str_left(72, 11, "ADC", 3);
+		str_left(104, 11, buf, n);
 
 		// Строка 3 — счётчик шага
 		str_left(4, 22, "STEP", 4);
@@ -559,12 +567,108 @@ void draw_oil_pressure_calibration(void) {
 	oled_send_buffer();
 }
 
+#ifdef DEBUG_MODE
+// Байт → две HEX-цифры + '\0'.
+static void i2c_hex2(char* p, uint8_t v) {
+	const char* h = "0123456789ABCDEF";
+	p[0] = h[(v >> 4) & 0x0F];
+	p[1] = h[v & 0x0F];
+	p[2] = 0;
+}
+
+// --- Экран I²C-диагностики (DEBUG) ---
+// Показывает: уровни линий в покое, тест пинов (DR), сырые коды TWSR
+// при обращении к 0x68 (ST/AD), чтение регистра 0x00 (R0) и список
+// найденных на шине устройств (FND).
+static void draw_i2c_scan(const I2C_ScanResult* res, const I2C_ProbeReport* pr) {
+	oled_clear_buffer();
+	oled_set_font(u8g2_font_helvB08_tr);
+	str_left(6, 0, "I2C DIAG", 8);
+
+	char s[28];
+	char h[3];
+
+	// ID: уровни в покое (SCL,SDA);  DR: пин тянет линию в 0 (SCL,SDA);
+	// EP: есть ли ВНЕШНЯЯ подтяжка на линии (SCL,SDA) — без внутренней.
+	s[0]='I'; s[1]='D'; s[2]=':';
+	s[3]=(res->idle & 0x01)?'1':'0';
+	s[4]=(res->idle & 0x02)?'1':'0';
+	s[5]=' '; s[6]='D'; s[7]='R'; s[8]=':';
+	s[9] = pr->scl_drive_ok ? '1':'0';
+	s[10]= pr->sda_drive_ok ? '1':'0';
+	s[11]=' '; s[12]='E'; s[13]='P'; s[14]=':';
+	s[15]= pr->scl_ext ? '1':'0';
+	s[16]= pr->sda_ext ? '1':'0';
+	s[17]=0;
+	str_left(6, 10, s, 17);
+
+	// ST: TWSR после START (ждём 08);  AD: TWSR после SLA+W 0x68 (ждём 18).
+	i2c_hex2(h, pr->start_status);
+	s[0]='S'; s[1]='T'; s[2]=':'; s[3]=h[0]; s[4]=h[1];
+	s[5]=' '; s[6]='A'; s[7]='D'; s[8]=':'; s[9]=h[0]; s[10]=h[1];
+	i2c_hex2(h, pr->addr_status);
+	s[9]=h[0]; s[10]=h[1]; s[11]=0;
+	str_left(6, 21, s, 11);
+
+	// R0: регистр 0x00 DS3231;  RD: признак полного чтения (1 = ок).
+	i2c_hex2(h, pr->reg0);
+	s[0]='R'; s[1]='0'; s[2]=':'; s[3]=h[0]; s[4]=h[1];
+	s[5]=' '; s[6]='R'; s[7]='D'; s[8]=':'; s[9]= pr->read_ok ? '1':'0'; s[10]=0;
+	str_left(6, 32, s, 10);
+
+	// FND: список адресов, ответивших ACK.
+	uint8_t cnt = 0;
+	for (uint8_t a = 1; a < 128; a++)
+		if (res->found[a >> 3] & (uint8_t)(1 << (a & 7))) cnt++;
+
+	s[0]='F'; s[1]='N'; s[2]='D'; s[3]=':'; s[4]=' ';
+	if (cnt == 0) {
+		s[5]='N'; s[6]='O'; s[7]='N'; s[8]='E'; s[9]=0;
+		str_left(6, 43, s, 9);
+	} else {
+		uint8_t n = 5;
+		for (uint8_t a = 1; a < 128 && n < 24; a++) {
+			if (res->found[a >> 3] & (uint8_t)(1 << (a & 7))) {
+				const char* hd = "0123456789ABCDEF";
+				s[n++]='0'; s[n++]='x';
+				s[n++]=hd[(a >> 4) & 0x0F]; s[n++]=hd[a & 0x0F]; s[n++]=' ';
+			}
+		}
+		s[n]=0;
+		str_left(6, 43, s, n);
+	}
+
+	str_left(6, 54, "HOLD DN=RESCAN", 14);
+}
+#endif
+
 void draw_time_set(void) {
 	if (!BK.ScreenChange) { oled_clear_buffer(); }
 	oled_set_font(u8g2_font_helvB08_tr);
 
-	RTC_Time now;
-	rtc_get_time(&now);
+#ifdef DEBUG_MODE
+	// --- I²C-СКАНЕР (отладка): удерживай кнопку "Вниз" на этом экране ---
+	{
+		static uint8_t scanning = 0;
+		static I2C_ScanResult scan_res;
+		static I2C_ProbeReport probe_res;
+
+		if (!PIN_READ(BUTTON_DOWN_PIN)) {   // кнопка "Вниз" удержана (LOW)
+			if (!scanning) {
+				i2c_scan(&scan_res);        // один проход по адресам 1..127
+				i2c_probe(&probe_res);      // сырые коды TWSR по 0x68 + тест пинов
+				scanning = 1;
+			}
+			draw_i2c_scan(&scan_res, &probe_res);
+			oled_send_buffer();
+			return;
+		}
+		scanning = 0;                       // отпустили — обычный экран
+	}
+#endif
+
+	RTC_Time now = {0, 0, 0};
+	uint8_t rtc_ok = rtc_get_time(&now);   // 0 = DS3231 не отвечает по I2C
 
 	char buf[8];
 	uint8_t n;
@@ -577,15 +681,24 @@ void draw_time_set(void) {
 
 		// Текущее время
 		oled_set_font(u8g2_font_helvB12_tn);
-		n = fmt_s(buf, now.hour, 2);
-		str_left(40, 26, buf, n);
-		n = fmt_s(buf, now.minute, 2);
-		str_left(70, 26, buf, n);
+		if (rtc_ok) {
+			n = fmt_s(buf, now.hour, 2);
+			str_left(40, 26, buf, n);
+			n = fmt_s(buf, now.minute, 2);
+			str_left(70, 26, buf, n);
 
-		// Точка мигает
-		static uint8_t blink = 0;
-		blink ^= 1;
-		if (blink) { str_left(62, 26, ":", 1);}
+			// Точка мигает
+			static uint8_t blink = 0;
+			blink ^= 1;
+			if (blink) { str_left(62, 26, ":", 1);}
+		} else {
+			// DS3231 не ответил — НЕ рисуем мусор из неинициализированной памяти
+			str_left(40, 26, "--", 2);
+			str_left(62, 26, ":", 1);
+			str_left(70, 26, "--", 2);
+			oled_set_font(u8g2_font_helvB08_tr);
+			str_left(6, 42, "NO RTC (I2C ERR)", 16);
+		}
 	}
 	else if (BK.TimeSetState == 1) {
 		// Установка часов
@@ -671,7 +784,7 @@ void draw_tm1637(void) {
 			break;
 		}
 		case 5: { // Скорость
-			value = (int32_t)(build_speed(29) + 0.5f);
+			value = (int32_t)((build_speed(29) + 5) / 10);   // из десятых в целые км/ч
 			break;
 		}
 		case 6: { // Часы
@@ -686,10 +799,9 @@ void draw_tm1637(void) {
 			break;
 		}
 		case 7: { // Топливо (литры)
-			float fuel = sensors_get_fuel_liters();
-			if (fuel < 0)   fuel = 0;
-			if (fuel > 999) fuel = 999;
-			value = (int32_t)(fuel + 0.5f);
+			uint16_t fuel = sensors_get_fuel_liters();   // десятые доли литра
+			if (fuel > 9990) fuel = 9990;
+			value = (int32_t)((fuel + 5) / 10);
 			break;
 		}
 		case 8: { // Температура ОЖ
@@ -723,7 +835,7 @@ void draw_tm1637_settings(void) {
 
 	str_left(40, 30, names[idx], strlen(names[idx]));
 
-	str_left(6, 50, "UP  DOWN     SELECT", 19);
+	str_left(6, 50, "UP  DOWN    SELECT", 18);
 	oled_send_buffer();
 }
 

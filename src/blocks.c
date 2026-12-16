@@ -236,18 +236,21 @@ void draw_statistics(void) {
 // Мгновенный расход топлива (F). Левая колонка — иконки F/F или F/C,
 // справа — значение (л/ч на стоянке, л/100км в движении).
 void draw_ff_fc_f(uint8_t x, uint8_t y) {
-	float spd = build_speed(29);
-	uint16_t ff_raw = build_unsigned_int(34);
-	float ff = (float)ff_raw * 0.00390625f * 0.225f
-	         * (float)BK.FuelConsumptionRatio * 0.01f;
+	uint16_t spd_x10 = build_speed(29);             // десятые доли км/ч
+	uint16_t ff_raw  = build_unsigned_int(34);
 
-	uint8_t mode = (spd > 3.0f) ? 2 : 1;   // 1 = л/ч, 2 = л/100км
+	// л/ч × 1000: ff = ff_raw/256 × 0.225 × ratio/100  →  ff_raw × ratio × 9 / 1024
+	uint32_t ff_h100 = (uint32_t)ff_raw * BK.FuelConsumptionRatio * 9UL / 1024UL;
+
+	uint8_t mode = (spd_x10 > 30) ? 2 : 1;          // 1 = л/ч (≤3 км/ч), 2 = л/100км
+	uint16_t ff_x10;
 	if (mode == 2) {
-		ff = ff * 100.0f / spd;
+		// л/100км ×10 = (л/ч×1000)×10 / (км/ч×10)
+		ff_x10 = (uint16_t)((ff_h100 * 10UL + spd_x10 / 2UL) / spd_x10);
+	} else {
+		ff_x10 = (uint16_t)((ff_h100 + 50UL) / 100UL);
 	}
-	ff = CONSTRAIN(ff, 0.0f, 99.0f);
-
-	uint16_t ff_x10 = (uint16_t)(ff * 10.0f + 0.5f);
+	if (ff_x10 > 990) { ff_x10 = 990; }             // CONSTRAIN 0..99.0
 	char buf[8];
 	uint8_t n = fmt_1dec(buf, (int16_t)ff_x10, 4);
 
@@ -336,19 +339,17 @@ void draw_map_f(uint8_t x, uint8_t y) {
 
 // ДПДЗ (при >1%) или РХХ (на холостых) (F).
 void draw_trottle_f(uint8_t x, uint8_t y) {
-	float tps = get_tps();
+	uint16_t tps_x10 = get_tps_x10();              // десятые доли %
 	char buf[8];
 	uint8_t n;
 
 	oled_set_font(u8g2_font_helvB10_tn);
 
-	if (tps > 1.0f) {
-		uint16_t v_x10 = (uint16_t)(tps * 10.0f + 0.5f);
-		n = fmt_1dec(buf, (int16_t)v_x10, 5);
+	if (tps_x10 > 10) {                            // > 1.0 %
+		n = fmt_1dec(buf, (int16_t)tps_x10, 5);
 		oled_draw_xbmp(x + 2, y + 4, Trottle_bits, Trottle_width, Trottle_height);
 	} else {
-		float iac = (float)get_byte(27) * 0.5f;
-		uint16_t v_x10 = (uint16_t)(iac * 10.0f + 0.5f);
+		uint16_t v_x10 = (uint16_t)get_byte(27) * 5U;   // РХХ ×0.5 → десятые
 		n = fmt_1dec(buf, (int16_t)v_x10, 5);
 		oled_draw_xbmp(x + 1, y + 4, IAC_bits, IAC_width, IAC_height);
 	}
@@ -576,8 +577,8 @@ void draw_rpm_f(uint8_t x, uint8_t y) {
 
 // Скорость автомобиля (F).
 void draw_speed_f(uint8_t x, uint8_t y) {
-	float spd = build_speed(29);
-	uint16_t spd_int = (uint16_t)(spd + 0.5f);
+	uint16_t spd_x10 = build_speed(29);            // десятые доли км/ч
+	uint16_t spd_int = (spd_x10 + 5) / 10;
 	if (spd_int > 250) { spd_int = 250; }
 
 	oled_draw_xbmp(x + 2, y + 2, Speed_bits, Speed_width, Speed_height);
@@ -595,14 +596,12 @@ void draw_speed_f(uint8_t x, uint8_t y) {
     static uint8_t speed_index = 0;
     static uint8_t speed_initialized = 0;
 
-    // Получаем скорость.
-    float spd = build_speed(29);
+    // Получаем скорость (в десятых долях км/ч).
+    uint16_t spd_x10 = build_speed(29);
 
     // Ограничиваем диапазон перед преобразованием.
-    if (spd < 0.0f)   spd = 0.0f;
-    if (spd > 250.0f) spd = 250.0f;
-
-    int16_t spd_raw = (int16_t)(spd + 0.5f);
+    int16_t spd_raw = (int16_t)((spd_x10 + 5) / 10);
+    if (spd_raw > 250) { spd_raw = 250; }
 
     // Первоначальное заполнение буфера.
     if (!speed_initialized) {
@@ -659,23 +658,21 @@ void draw_inj_duty_f(uint8_t x, uint8_t y) {
 	str_right(x + 40 - 2, y + 4, buf, n);
 }
 
-// Уровень топлива (F).
-// На экране калибровки показывает напряжение в мВ.
+// Уровень топлива (F) — целые литры.
 void draw_fuel_tank_level(uint8_t x, uint8_t y) {
-	float fuel = sensors_get_fuel_liters();
-	if (fuel < 0.0f)  { fuel = 0.0f; }
-	if (fuel > 99.0f) { fuel = 99.0f; }
+	uint16_t fuel = sensors_get_fuel_liters();   // десятые доли литра (415 = 41.5 л)
+	if (fuel > 990) { fuel = 990; }              // ограничение ~99.0 л
 
 	if (BK.ScreenMode != 7) {
 		// Обычный блок
 		oled_draw_xbmp(x + 1, y + 3, FuelTank_bits, FuelTank_width, FuelTank_height);
 
-		if ( fuel < ALARM_FUEL_MIN) {
+		if (fuel < (uint16_t)ALARM_FUEL_MIN * 10) {
 			alarm_box_sized(x, y, 40, 22);	// высота 22, чтобы закрасить весь блок
 		}
 
 		char buf[6];
-		uint8_t n = fmt_s(buf, (int16_t)(fuel + 0.5f), 3);
+		uint8_t n = fmt_s(buf, (int16_t)((fuel + 5) / 10), 3);   // округление до целых литров
 		oled_set_font(u8g2_font_helvB10_tn);
 		str_right(x + 40 - 2, y + 4, buf, n);
 	}
@@ -686,19 +683,16 @@ void draw_debag_fuel(uint8_t x, uint8_t y) {
 	uint8_t n;
 	char buf[10];
 	uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);
-	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-	int16_t v_mv = (int16_t)(v * 1000.0f);
-	n = fmt_s(buf, v_mv, 4);
+	n = fmt_s(buf, (int16_t)adc, 4);
    
-	float fuel = sensors_get_fuel_liters();
-	if (fuel < 0.0f)  { fuel = 0.0f; }
-	if (fuel > 99.0f) { fuel = 99.0f; }
+	uint16_t fuel = sensors_get_fuel_liters();
+	if (fuel > 990) { fuel = 990; }
 
 	oled_set_font(u8g2_font_haxrcorp4089_tn);
 	
 	str_right(x + 40 - 2, y + 2, buf, n);
 	
-	uint8_t i = fmt_s(buf, (int16_t)(fuel + 0.5f), 3);
+	uint8_t i = fmt_1dec(buf, (int16_t)fuel, 4);
 	str_left(x + 1, y + 12, buf, i);
 	
 	
@@ -708,18 +702,15 @@ void draw_debag_oil(uint8_t x, uint8_t y) {
 	uint8_t n;
 	char buf[10];
 	uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);
-	float v = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
-	int16_t v_mv = (int16_t)(v * 1000.0f);
-	n = fmt_s(buf, v_mv, 4);
+	n = fmt_s(buf, (int16_t)adc, 4);
    
-	float oil = sensors_get_oil_pressure();
-	if (oil < 0.0f) { oil = 0.0f; }
+	uint16_t oil = sensors_get_oil_pressure();
 
 	oled_set_font(u8g2_font_haxrcorp4089_tn);
 	
 	str_right(x + 40 - 2, y + 2, buf, n);
 	
-	uint8_t i = fmt_s(buf, (int16_t)(oil + 0.5f), 3);
+	uint8_t i = fmt_1dec(buf, (int16_t)oil, 3);
 	str_left(x + 1, y + 12, buf, i);
 	
 	
@@ -732,36 +723,32 @@ void draw_debag_oil(uint8_t x, uint8_t y) {
 	char buf[16];
 	oled_set_font(u8g2_font_helvB08_tr);
 	
-	// Показываем VoltTank[0] (должно быть 0 литров)
-	dtostrf(VoltTank[0], 4, 2, buf);
-	str_left(x + 1, y + 2, buf, strlen(buf));
+	// Показываем ADC_Tank[0] (должно быть 0 литров)
+	uint8_t n0 = fmt_s(buf, (int16_t)ADC_Tank[0], 4);
+	str_left(x + 1, y + 2, buf, n0);
 	
-	// Показываем VoltTank[40] (должно быть 40 литров)
-	dtostrf(VoltTank[40], 4, 2, buf);
-	str_left(x + 1, y + 12, buf, strlen(buf));
+	// Показываем ADC_Tank[40] (должно быть 40 литров)
+	uint8_t n40 = fmt_s(buf, (int16_t)ADC_Tank[40], 4);
+	str_left(x + 1, y + 12, buf, n40);
 }*/
 
-// Давление масла (F).
-// На экране калибровки показывает напряжение в мВ.
+// Давление масла (F) — ×10 (0.0 ... 9.9 кгс/см²).
 void draw_oil_pressure(uint8_t x, uint8_t y) {
-	float oil = sensors_get_oil_pressure();
-	if (oil < 0.0f) { oil = 0.0f; }
+	uint16_t oil = sensors_get_oil_pressure();   // десятые доли кгс/см²
 
 	// При RPM < 150 не показываем давление
 	int16_t rpm = build_int(1);
-	if (rpm < 150) { oil = 0.0f; }
+	if (rpm < 150) { oil = 0; }
 
 	if (BK.ScreenMode != 8) {
 		oled_draw_xbmp(x + 2, y + 2, OilPressure_bits, OilPressure_width, OilPressure_height);
 
-		if ( rpm > 600 && oil < 1.0f) {
+		if (rpm > 600 && oil < 10) {                 // < 1.0 кгс/см²
 			alarm_box(x, y);                          // ← только регистрируем зону
 		}
 
-		// Значение ×10 (0.0 ... 9.9)
-		int16_t oil_x10 = (int16_t)(oil * 10.0f + 0.5f);
 		char buf[6];
-		uint8_t n = fmt_1dec(buf, oil_x10, 3);
+		uint8_t n = fmt_1dec(buf, (int16_t)oil, 3);
 		oled_set_font(u8g2_font_helvB10_tn);
 		str_right(x + 40 - 2, y + 4, buf, n);
 	}

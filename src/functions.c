@@ -7,11 +7,9 @@
 #include "configuration.h"  // MAX_CE_BITS_COUNT
 #include "macros.h"         // CONSTRAIN, BITREAD
 
-// Коэффициент для расчёта скорости и дистанции
-#define M_PERIOD_DISTANCE (1000.0 / SPEED_SENSOR_COUNT)
-
 // Внутренние статические переменные.
-static float    PrevFF_FRQ   = 0.0;   // Предыдущее значение частоты форсунки.
+static uint16_t PrevFF_RAW   = 0;     // Предыдущее сырое значение FF форсунки (×256 л/ч).
+static uint32_t FF_FracMl    = 0;     // Дробный остаток топлива (мл × 1024) для старой SECU.
 static uint32_t PrevDistRaw  = 0;     // Предыдущее сырое значение дистанции от SECU.
 static uint32_t PrevFuelRaw  = 0;     // Предыдущее сырое значение топлива от SECU.
 static int32_t  DistDeltaAcc = 0;     // Накопленное при сбросах счётчика дистанции.
@@ -72,16 +70,17 @@ uint16_t build_unsigned_int(uint8_t i) {
 //======================= Нормированные величины ==============================
 //=============================================================================
 
-float get_tps(void) {
+uint16_t get_tps_x10(void) {
 	// В новых пакетах TPS — 16-битное значение с делителем 64,
 	// в старых — 8-битное с делителем 2.
+	// Возвращаем десятые доли процента (125 = 12.5 %).
 	if (DataSize > 105) {
-		return (float) build_unsigned_int(18) * 0.015625;
+		return (uint16_t)(((uint32_t)build_unsigned_int(18) * 10UL + 32UL) / 64UL);
 	}
-	return (float) get_byte(18) * 0.5;
+	return (uint16_t)get_byte(18) * 5U;
 }
 
-float build_speed(uint8_t i) {
+uint16_t build_speed(uint8_t i) {
 	i = get_index(i);
 
 	uint16_t Value = 0;
@@ -89,18 +88,20 @@ float build_speed(uint8_t i) {
 	*pValue       = EcuData[i + 1];
 	*(pValue + 1) = EcuData[i];
 
-	float Speed = 0.0;
+	// Возвращаем скорость в десятых долях км/ч (145 = 14.5 км/ч).
+	uint32_t speed_x10 = 0;
 	if (DataSize > 91) {
 		// Новый формат: скорость уже в км/ч × 32.
-		Speed = (float) Value / 32.0;
+		speed_x10 = ((uint32_t)Value * 10UL + 16UL) / 32UL;
 	} else {
-		// Старый формат: период импульсов ДС, считаем скорость.
+		// Старый формат: скорость = 11250000000 / (SPEED_SENSOR_COUNT × Value) км/ч.
 		if (Value != 0 && Value != 65535) {
-			float Period = (float) Value / 312500.0;
-			Speed = ((M_PERIOD_DISTANCE / Period) * 3600.0) * 0.001;
+			uint32_t num = 11250000000ULL / SPEED_SENSOR_COUNT;   // уже в десятых
+			speed_x10 = (num + Value / 2UL) / Value;
 		}
 	}
-	return CONSTRAIN(Speed, 0.0, 333.0);
+	if (speed_x10 > 3330UL) { speed_x10 = 3330UL; }   // CONSTRAIN 0..333 км/ч
+	return (uint16_t)speed_x10;
 }
 
 //=============================================================================
@@ -117,19 +118,17 @@ uint32_t build_distance(uint8_t i) {
 	*(pValue + 1) = EcuData[i + 1];
 	*(pValue + 2) = EcuData[i];
 
-	float DistTmp;
 	// ВАЖНО: SECU отдаёт дистанцию в КИЛОМЕТРАХ (значение/125) — так же, как в оригинале
 	// SECU-3_BK_12864_v2 (Global_Variables.h: DIST в км; порог завершения "DIST > 0.1" = 100 м).
-	// Наш проект хранит расстояние в МЕТРАХ (EEPROM, экраны), поэтому переводим ×1000.
+	// Наш проект хранит расстояние в МЕТРАХ (EEPROM, экраны), поэтому переводим в метры.
+	uint32_t raw;
 	if (DataSize > 91) {
-		DistTmp = (float) Value / 125.0;   // км
+		raw = Value * 8UL;                                    // (Value/125 км) × 1000 = Value×8 м
 	} else {
-		DistTmp = (float) (M_PERIOD_DISTANCE * Value) * 0.001;  // км
+		raw = (uint32_t)Value * 1000UL / SPEED_SENSOR_COUNT;  // ≈ Value/6 м
 	}
-	DistTmp *= 1000.0f;   // км → метры
 
 	// Детекция сброса счётчика SECU: сырое значение уменьшилось.
-	uint32_t raw = (uint32_t)DistTmp;
 
 	if (!DistInit) {
 		DistDeltaAcc = -(int32_t)raw; // Обнуляем текущий пробег на старте
@@ -161,12 +160,9 @@ void build_fuel(uint16_t dt) {
 		*(pValue + 1) = EcuData[i + 1];
 		*(pValue + 2) = EcuData[i];
 
-		float Fuel = (float) Value
-		           * 0.9765625
-		           * (float) BK.FuelConsumptionRatio
-		           * 0.01;
-
-		uint32_t raw = (uint32_t)Fuel;
+		// мл = Value × 0.9765625 × ratio × 0.01 = Value × ratio × 5 / 512
+		uint32_t prod = (uint32_t)Value * BK.FuelConsumptionRatio;   // ≤ ~2.1e9
+		uint32_t raw  = (prod / 512UL) * 5UL + (prod % 512UL) * 5UL / 512UL;
 
 		if (!FuelInit) {
 			FuelDeltaAcc = -(int32_t)raw;
@@ -180,16 +176,16 @@ void build_fuel(uint16_t dt) {
 		BK.FuelRide = (uint32_t)((int32_t)raw + FuelDeltaAcc);
 	} else {
 		// Старая SECU: интегрируем мгновенный расход по времени.
-		float FF_FRQ = (float) build_unsigned_int(34) * 0.00390625;
-		float FFAVG  = (PrevFF_FRQ + FF_FRQ) * 112.5;   // (3600/16)/2
-
-		float inc = FFAVG
-		          * (float) dt / 3600000.0
-		          * (float) BK.FuelConsumptionRatio
-		          * 0.01;
-
-		BK.FuelRide += (uint32_t) inc;
-		PrevFF_FRQ   = FF_FRQ;
+		// FF_RAW — сырое значение (×256 л/ч), усредняем соседние и считаем приращение в мл.
+		uint16_t curFF = build_unsigned_int(34);
+		uint32_t sum   = (uint32_t)PrevFF_RAW + curFF;   // (Prev+Cur), ×256
+		// inc(мл) = sum × dt × ratio × 9 / 7372800000 = sum × dt × ratio / 819200000.
+		// Дробную часть держим в мл × 1024, чтобы не терять доли при каждом вызове.
+		uint64_t num = (uint64_t)sum * dt * BK.FuelConsumptionRatio;
+		FF_FracMl += (uint32_t)(num / 800000ULL);        // мл × 1024
+		BK.FuelRide += FF_FracMl >> 10;                  // целые мл
+		FF_FracMl &= 0x3FF;                              // остаток
+		PrevFF_RAW = curFF;
 	}
 }
 

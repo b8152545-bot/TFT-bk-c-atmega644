@@ -16,8 +16,8 @@
 	uint16_t build_unsigned_int(uint8_t i);
 
 	// Нормированные величины.
-	float    get_tps(void);
-	float    build_speed(uint8_t i);
+	uint16_t get_tps_x10(void);          // TPS в десятых долях % (125 = 12.5 %)
+	uint16_t build_speed(uint8_t i);     // скорость в десятых долях км/ч (145 = 14.5 км/ч)
 
 	// Дистанция в метрах с накоплением при сбросе счётчика SECU.
 	uint32_t build_distance(uint8_t i);

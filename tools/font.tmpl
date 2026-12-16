@@ -1,0 +1,17 @@
+$(start_block_header)
+#include <stdint.h>
+#include <avr/pgmspace.h>
+#include "fonts.h"
+$(end_block_header)
+/* Формат проекта:
+   [0x20][кол-во][высота_строки][интервал] = заголовок,
+   далее для каждого символа: [ширина][высота][битовая карта построчно, bit0 = левый пиксель].
+   Символы — по возрастанию юникода: 0x20-0x7E, 0x401, 0x410-0x44F, 0x451.
+   Во 2-й цифре заголовка ниже — ВЫСОТА СТРОКИ (для вёрстки экранов); можно поставить свою. */
+const uint8_t $(doc_name_ws)[] PROGMEM = {
+0x20, $(out_images_count), 12, 1,
+$(start_block_images_table)
+$(out_image_width), $(out_image_height), $(out_image_data),
+$(end_block_images_table)
+};
+

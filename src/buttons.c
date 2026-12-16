@@ -169,13 +169,13 @@ void button_action(void) {
 		case 5: {  // tm1637_mode
 			if (ButtonState[0] == 201) {
 				BK.TM1637DataType = (BK.TM1637DataType + 1) % 9;
-				eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
+				eeprom_update_byte((uint8_t*)EEPROM_TM1637_TYPE_ADDR, BK.TM1637DataType);
 				beep_short();
 				ButtonState[0] = 100;
 			}
 			if (ButtonState[1] == 201) {
 				BK.TM1637DataType = (BK.TM1637DataType + 8) % 9;
-				eeprom_update_byte((uint8_t*)218, BK.TM1637DataType);
+				eeprom_update_byte((uint8_t*)EEPROM_TM1637_TYPE_ADDR, BK.TM1637DataType);
 				beep_short();
 				ButtonState[1] = 100;
 			}
@@ -200,8 +200,8 @@ void button_action(void) {
 			
 			if (ButtonState[0] == 201) { // UP
 				if (BK.SettingsCursor == 0) { 
-					if (BK.SPEED_CHIME_LIMIT < 200) BK.SPEED_CHIME_LIMIT++; 
-					eeprom_update_byte((uint8_t*)217, BK.SPEED_CHIME_LIMIT); 
+					if (BK.SPEED_CHIME_LIMIT < 200) BK.SPEED_CHIME_LIMIT++;
+					eeprom_update_byte((uint8_t*)EEPROM_SPEED_LIMIT_ADDR, BK.SPEED_CHIME_LIMIT);
 				}
 				if (BK.SettingsCursor == 1) { 
 					uint8_t light = read_ADC(ADC_PHOTO_CHANNEL) >> 2;
@@ -221,8 +221,8 @@ void button_action(void) {
 			
 			if (ButtonState[1] == 201) { // DOWN
 				if (BK.SettingsCursor == 0) { 
-					if (BK.SPEED_CHIME_LIMIT > 10) BK.SPEED_CHIME_LIMIT--; 
-					eeprom_update_byte((uint8_t*)217, BK.SPEED_CHIME_LIMIT); 
+					if (BK.SPEED_CHIME_LIMIT > 10) BK.SPEED_CHIME_LIMIT--;
+					eeprom_update_byte((uint8_t*)EEPROM_SPEED_LIMIT_ADDR, BK.SPEED_CHIME_LIMIT);
 				}
 				if (BK.SettingsCursor == 1) { 
 					uint8_t light = read_ADC(ADC_PHOTO_CHANNEL) >> 2;
@@ -243,7 +243,7 @@ void button_action(void) {
 			// Сброс (Долгое UP)
 			if (ButtonState[0] == 202) { // Long UP
 				if (BK.SettingsCursor == 2) { BK.EngineHours = 0; eeprom_update_dword((uint32_t*)16, 0); }
-				if (BK.SettingsCursor == 3) { BK.OilChangeHours = 0; eeprom_update_dword((uint32_t*)219, 0); }
+				if (BK.SettingsCursor == 3) { BK.OilChangeHours = 0; eeprom_update_dword((uint32_t*)EEPROM_OIL_CHANGE_ADDR, 0); }
 				ButtonState[0] = 100;
 			}
 
@@ -282,7 +282,7 @@ void button_action(void) {
 			else if (BK.FuelTankCalState >= 1 && BK.FuelTankCalState <= TANK_CAL_POINTS) {
 				if (ButtonState[0] == 201) { // UP — замер + вперёд
 					uint16_t adc = read_ADC_avg(ADC_FUEL_CHANNEL);   // усреднение, как в рабочем коде датчиков
-					VoltTank[BK.FuelTankCalState - 1] = (float)adc * REFERENCE_VOLTAGE / 1024.0f;
+					ADC_Tank[BK.FuelTankCalState - 1] = adc;
 					BK.FuelTankCalState++;
 					beep_short();
 					ButtonState[0] = 100;
@@ -304,7 +304,7 @@ void button_action(void) {
 			/*Что происходит: У тебя в configuration.h написано #define TANK_CAL_POINTS 41. 
 			Это значит, что точек всего 41 (от 0 до 40 литров).
 			BK.FuelTankCalState - 1 — это индекс массива. Так как массивы в C начинаются с нуля, 
-			то для шага 1 мы записываем в VoltTank[0] (это 0 литров), для шага 2 — в VoltTank[1] 
+			то для шага 1 мы записываем в ADC_Tank[0] (это 0 литров), для шага 2 — в ADC_Tank[1] 
 			(1 литр) и так далее до 40 литров.
 			UP — замеряет текущее напряжение и запоминает его для этого литража, 
 			затем переключает экран на следующий шаг.
@@ -344,8 +344,7 @@ void button_action(void) {
 			else if (BK.OilPressureCalState >= 1 && BK.OilPressureCalState <= OIL_CAL_POINTS) {
 				if (ButtonState[0] == 201) {          // UP — замер + вперёд
 					uint16_t adc = read_ADC_avg(ADC_OIL_CHANNEL);    // усреднение, как в рабочем коде датчиков
-					VoltOil[BK.OilPressureCalState - 1] =
-						(float)adc * REFERENCE_VOLTAGE / 1024.0f;
+					ADC_Oil[BK.OilPressureCalState - 1] = adc;
 					BK.OilPressureCalState++;
 					beep_short();
 					ButtonState[0] = 100;
